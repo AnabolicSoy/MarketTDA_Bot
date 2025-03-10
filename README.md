@@ -8,3 +8,5 @@ Current Tasks:
 
 > Correlation Matrix generated from code for all variables
   > Options for creating a [n] to [n+1] correlation matrix combination, as in A[n] B[n+1] | A[n] C[n+1] | A[n] ...[n+1] | A[n] Z[n+1]
+
+> Use Current Correlation Data available in the excel sheet [BTC_ProcessedData] to develop a prediction model prototype
