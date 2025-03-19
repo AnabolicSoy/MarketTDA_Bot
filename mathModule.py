@@ -1,3 +1,4 @@
+from asyncio.windows_events import NULL
 from audioop import avg
 from cmath import sqrt
 from ctypes.wintypes import POINT
@@ -45,6 +46,8 @@ xlFileAdr = os.getcwd()+"/ExlData.xlsx"
 wb = ox.load_workbook(xlFileAdr) 
 metaDataSheet = wb["MetaData"]
 sheetBTC = wb["BTC"]
+clusterSheet = wb["Clusters"]
+prcDataSheet = wb["BTC_ProcessedData"]
 print (metaDataSheet.cell(row = 8,column = 2).value)
 
 ##--------------------------Main Data Processing--------##
@@ -246,16 +249,18 @@ def ProcessBTCData(maInterval):
 
     count += 1       
 
+
+
 # Euclidian Distance     (HELPER FUNCTION)
 def EuclidianDistance(v,u):
     
     dist = 0
-   
+
     for x in range(v.__len__()):
         dist += ((v[x] - u[x])*(v[x] - u[x]))
 
     dist = np.sqrt([dist])[0]
-
+    #print("Euclidian Distance " + str(dist))
     return dist
 
 # Normal Map             (HELPER FUNCTION)
@@ -364,9 +369,9 @@ def ComputeAndSaveEuclidMapping():
 
         for x in range(pointCloud0.__len__()):
             if x != 0:
-                array0.append(EuclidianDistance(pointCloud0[x],pointCloud0[x-1]))
-                array1.append(EuclidianDistance(pointCloud1[x],pointCloud1[x-1]))
-                array2.append(EuclidianDistance(pointCloud2[x],pointCloud2[x-1]))
+                array0.append( EuclidianDistance(pointCloud0[x],pointCloud0[x-1]) )
+                array1.append( EuclidianDistance(pointCloud1[x],pointCloud1[x-1]) )
+                array2.append( EuclidianDistance(pointCloud2[x],pointCloud2[x-1]) )
             
                 sheet.cell(row = x+1, column = 9).value = array0[x]
                 sheet.cell(row = x+1, column = 27).value = array1[x]
@@ -375,6 +380,7 @@ def ComputeAndSaveEuclidMapping():
 
         metaDataSheet.cell(row = 2, column = 4).value = str(dataSize)
         wb.save(xlFileAdr)
+        print("complete")
 
 #return array0,array1,array2
 
@@ -389,7 +395,6 @@ def GetSubData():
         print("Get Sub Data")
 
         print(str(btcData))
-
 
         if btcData != "None" and int(btcData) != 0:
 
@@ -480,7 +485,7 @@ def PreProcessSubData():
 
         count = 0
 
-        processedData = [] #[0] = m [1] = v [2] = iº
+        processedData = [] #[0] = m [1] = v [2] = iÂº
 
         dataBatch = [float(x) for x in dataBatch]
 
@@ -887,7 +892,247 @@ def ComputeBettiNumbers(edgelen):
 
         print("================= Topology Calculation Completed =================")
 
+# vector Mean
+def VectorMean(v,u):
+    
+    retVector = []
 
+    print("----VectorMean----")
+
+    for x in range(v.__len__()):
+        print(v[x])
+    print("--------")
+
+    for x in range(u.__len__()):
+        print(u[x])
+
+
+    for x in range(v.__len__()):
+        retVector.append( float( (v[x] + u[x]) / 2) )
+
+    return retVector
+
+# Compute Mean
+def ComputeMean(vectorArray):
+    retVal = []
+    sumArray = []
+    axis = vectorArray[0].__len__()
+    for x in range(axis):
+        retVal.append(0)
+    for x in range(vectorArray.__len__()):
+        sumArray.clear()
+        for y in range(axis):
+           retVal[y] += vectorArray[x][y]
+    for y in range(axis):
+           retVal[y] /= axis
+    return retVal
+
+ # ComputeClusters   
+def ComputeClusters(dataColsArray,startCount,endCount,threshold):
+
+    print("ComputeClusters")
+
+    axisCount = dataColsArray.__len__()
+
+    dataStructMain = []
+
+    for x in range(endCount-startCount):
+        dataStructMain.append([])
+        for y in range(axisCount):
+            
+            dataStructMain[x].append(float(prcDataSheet.cell(row = startCount + x, column = dataColsArray[y]).value))
+    
+    dataStructMain = NormalizePointCloud(dataStructMain)
+
+    clusterMean = []
+
+    for x in range(axisCount):
+        clusterMean.append(dataStructMain[0][x])
+
+    clusterMap = []
+
+    clusterStart = 0
+
+    for x in range(endCount-startCount-1):
+        
+        if (float(EuclidianDistance( clusterMean,dataStructMain[x] )) < float(threshold)):
+            clusterMean = VectorMean(clusterMean,dataStructMain[x])
+        
+        else:
+            clusterMap.append( (clusterStart,x) )
+            clusterMean = []
+            for y in range(axisCount):
+                clusterMean.append(dataStructMain[x][y])
+            clusterStart = x
+
+    ClusterMeanMap = []
+
+    for x in range(clusterMap.__len__()):
+        
+        print(  clusterMap[x]  )
+        print(  dataStructMain[ clusterMap[x][0] : clusterMap[x][1] ]  )
+        
+        ClusterMeanMap.append(   ComputeMean( dataStructMain[ clusterMap[x][0] : int(clusterMap[x][1]) ] )   )
+
+    for x in range(ClusterMeanMap.__len__()):
+        for y in range(axisCount) :            
+            clusterSheet.cell(row = x+1,column = y+1).value = str(ClusterMeanMap[x][y])
+        clusterSheet.cell(row = x+1,column = axisCount+2).value =  str( clusterMap[x][0] )
+        clusterSheet.cell(row = x+1,column = axisCount+3).value =  str( clusterMap[x][1] )
+  
+    clusterMetaSheet = wb["ClusterMeta"]
+
+    simMatrix  = [[0 for _ in range(ClusterMeanMap.__len__())] for _ in range(ClusterMeanMap.__len__())]
+
+    for x in range(ClusterMeanMap.__len__()):
+        for y in range(ClusterMeanMap.__len__()):
+            simMatrix[x][y] = (EuclidianDistance(ClusterMeanMap[x],ClusterMeanMap[y]))
+            clusterMetaSheet.cell(row = x+2,column = y +2).value = simMatrix[x][y]
+
+    ## Find Unique clusters 
+
+    buckets = [[] for _ in range(ClusterMeanMap.__len__())]
+    filledBuckets = 1
+    buckets[0].append(0) ## bucket 0 allways has cluster A as default 
+
+    offset = 0
+   
+    ## first itteration find values for bucket 0 other than value A
+
+    threshold = 1
+    for x in range(ClusterMeanMap.__len__()):
+         if simMatrix[0][x] < threshold and simMatrix[0][x] != 0:
+             buckets[0].append(x)
+              
+    print("------------------------------------------------------")
+    for y in range(ClusterMeanMap.__len__()):
+         #print("Y = " + str(y))
+         matchFound = False
+         
+         for x in range(filledBuckets):
+           if matchFound == False:
+          
+             for z in range(buckets[x].__len__()):
+                 if buckets[x][z] == y:
+                     #print("match " + str(buckets[x][z]) + " Found @ Bucket " + str(x))
+                     matchFound = True
+
+         if matchFound == False:
+                 filledBuckets +=1
+                 buckets[filledBuckets].append(y)
+                 #print("Creating New Bucket for : " + str(y))
+                 for x in range(ClusterMeanMap.__len__() - y ):
+                      if simMatrix[y][x+y] < threshold and simMatrix[y][x+y] != 0 :
+                          buckets[filledBuckets].append(x+y)
+                          #print("       adding value to new bucket : " + str(x+y))
+    print("------------------------------------------------------")
+    #for x in range(filledBuckets):
+    #    print(buckets[x])
+    #    for y in range(buckets[x].__len__()):
+    #        clusterSheet.cell(row = x+1 , column = 15+y).value = str(buckets[x][y])
+
+    # Compute Cluster Mean
+    # Relocate values
+    # array of values to track values that where already move   
+    # new bucket array
+
+    bucketMeans_Array = [ 0 for _ in range(buckets.__len__())]
+
+    exclusions = []
+
+    new_Bucket_Array = [[] for _ in range(buckets.__len__())]
+
+    print("Compute Means")
+    print(buckets.__len__())
+    #compute means
+    for x in range(buckets.__len__()):
+          #print("bucket " + str(x))
+          meanArray = []
+          bucketMeans_Array[x]
+          IsNull = True
+          for y in range(buckets[x].__len__()):
+              IsNull = False
+              meanArray.append(ClusterMeanMap[buckets[x][y]])
+          #print(meanArray)
+          if IsNull == True:
+              bucketMeans_Array[x] = [0 for _ in range(ClusterMeanMap[0].__len__())]
+          else:
+              bucketMeans_Array[x] = ComputeMean(meanArray)
+    
+    print("Finding Best Fit")
+    # find best fit
+    for x in range(ClusterMeanMap.__len__()):
+        
+        #print("Eval - " + str(x))
+        bestFit = 1000000
+        slot = -1
+
+        for y in range(bucketMeans_Array.__len__()):
+
+            if EuclidianDistance(bucketMeans_Array[y],ClusterMeanMap[x]) < bestFit and EuclidianDistance(bucketMeans_Array[y],ClusterMeanMap[x]) < threshold:
+                bestFit = EuclidianDistance(bucketMeans_Array[y],ClusterMeanMap[x]) 
+                slot = y
+              #  print("New Best Fit @" + str(y))
+        
+        if slot != -1:
+            #print("Best Fit @ Bucket " + str(slot))
+            new_Bucket_Array[slot].append(x)
+        else:
+            #print("No Fit Found")
+            exclusions.append(x)
+    
+    print("Computing Transitions")
+
+    transitionsSheet = wb["StateTransitions"]
+    bucketArray = []
+   
+    #remove nulls
+    for x in range(new_Bucket_Array.__len__()):
+        if new_Bucket_Array[x].__len__() != 0:
+            bucketArray.append(new_Bucket_Array[x])
+
+    for x in range(len(exclusions)):
+        bucketArray.append([exclusions[x]])
+
+    for x in range(bucketArray.__len__()):
+        for y in range(bucketArray[x].__len__()):
+            transitionsSheet.cell(row = 1+x, column = bucketArray.__len__()+2+y).value = str(bucketArray[x][y])
+  
+    transitionMatrix = [ [ 0 for _ in range(len(bucketArray)) ]  for _ in range(len(bucketArray)) ]
+    
+    print("-----Cycle-----")
+    
+    for x in range(len(bucketArray)):
+        print(" Bucket "+ str(x))
+        for y in range(len(bucketArray[x])):
+            #search n
+            p = -1
+           
+            value = bucketArray[x][y] 
+
+            found = False
+            for n in range(len(bucketArray)):
+                if found:
+                    break
+                else:
+                    for m in range(len(bucketArray[n])):
+                        if int(bucketArray[n][m]) == int(value+1):
+                            print("Bucket " + str(n) + " is a transition for Bucket " + str(x))
+                            found = True
+                            p = n
+                            
+                            break
+            if found :
+                transitionMatrix[x][p] += 1
+
+    for x in range(transitionMatrix.__len__()):
+        for y in range(transitionMatrix[x].__len__()):
+            transitionsSheet.cell(row = 1+x, column = 1+y).value = str(transitionMatrix[x][y])
+    
+    print("Saving...")
+    # save
+    wb.save(xlFileAdr)
+    print("complete")
 
 ##--------------------------Graphs---------------------##
 
