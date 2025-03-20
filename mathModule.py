@@ -258,8 +258,13 @@ def EuclidianDistance(v,u):
         dist += ((v[x] - u[x])*(v[x] - u[x]))
 
     dist = np.sqrt([dist])[0]
+    if isinstance(dist,list) :
+        distf = float(dist)
+        return distf
+    else:
     #print("Euclidian Distance " + str(dist))
-    return dist
+        return dist
+
 
 # Normal Map             (HELPER FUNCTION)
 def NormalizePointCloud(data):
@@ -1233,7 +1238,15 @@ def ComputeClusters(dataColsArray,startCount,endCount,threshold,recomputeThresho
     # save
     wb.save(xlFileAdr)
     print("complete")
-
+def getClusterVector():
+    pass
+#data comes from cluster sheet -> clusterSheet
+    #rng[0,numberOfRows] 
+for x in range(8):
+    #clsuterSheet.cell(row = rng+1 , column = x ).value
+    
+    
+    
 ##--------------------------Graphs---------------------##
 
 import matplotlib.pyplot as plt
