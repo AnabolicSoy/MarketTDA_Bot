@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import gaussian_kde
 import os
-
+import ast
 
 print("-- init Math Mod --")
 
@@ -1238,12 +1238,94 @@ def ComputeClusters(dataColsArray,startCount,endCount,threshold,recomputeThresho
     # save
     wb.save(xlFileAdr)
     print("complete")
+##-----------------Basic-Prediciton-Model--------------##
 def getClusterVector():
-    pass
-#data comes from cluster sheet -> clusterSheet
-    #rng[0,numberOfRows] 
-for x in range(8):
-    #clsuterSheet.cell(row = rng+1 , column = x ).value
+    #data comes from cluster sheet -> clusterSheet
+    typeOfObj = []
+    dataOneRowStripedFlaot = []
+    clusterSheet = wb["Clusters"]
+    numberOfRows = 2
+    tupleVectorAll= ()
+    lastRow = 2  #mudar para aumentar a ultima linha
+    rngRow = random.randint(1, lastRow)
+    rngRowVector8 = [float(clusterSheet.cell(row=rngRow, column=col).value or 0) for col in range(1, 9)]
+    tupleNormalized = ()
+    newlist = []
+    #apenas tester
+    #for i in range(8):
+    #    if isinstance(rngRowVector8[i] , float):
+    #
+    #        typeOfObj.append(rngRowVector8[i])
+    #    else:
+    #        print("istn")
+
+    #print(typeOfObj)
+    #print(rngRowVector8)  
+    #print(rngRow)
+    lastRowTran = 3 # ultima row da sheet transitio
+
+    for row in transitions.iter_rows(min_col=42 , max_col=42, values_only=True):
+                tupleVectorAll += (row)
+
+    for listT in tupleVectorAll:
+        listStriped = list(ast.literal_eval(listT)) #lsita
+        tupleNormalized += tuple(listStriped) #tup com tudo float
+
+    
+
+        
+    closesValue = []
+    m = 0
+    l = 0
+    vector8 = []
+    vectorIndex = 0
+
+    for vector in tupleNormalized:
+        vector8.append(vector)
+        l += 1
+
+        if l == 8 :
+            #print(vector8)
+
+            m += 1
+            distEuc = EuclidianDistance(rngRowVector8 , vector8)
+            #closesValue.append(distEuc)
+            
+            if not closesValue:
+                  closesValue.append(distEuc)
+            elif closesValue[0] > distEuc :
+                         closesValue[0] = distEuc
+                         vectorIndex = m
+                         
+            #print(closesValue)
+            #print(m)
+            vector8 = []
+            l = 0
+            #print(vectorIndex)
+            #print(colored('Programiz', 'blue')) 
+
+            #EuclidianDistance(newlist,rngRowVector8)
+    tupleRowOfProbability = []
+    tupleRowOfProbabilityNormalized = []
+
+    # Iterate over row 16, starting from column 43 onward
+    for column in transitions.iter_cols(min_col=43, min_row=16, max_row=16, values_only=True):
+        tupleRowOfProbability.extend(column)  # Append column values to the list
+
+    for probability in tupleRowOfProbability:
+        if probability:  
+            parsed_list = list(ast.literal_eval(probability)) 
+            tupleRowOfProbabilityNormalized.extend(parsed_list) 
+
+    parimpar = 2
+    for i in tupleRowOfProbabilityNormalized :  
+        if parimpar % 2 == 0 :
+            print("Transition to cluster :" , i)
+            parimpar += 1 
+        else :
+             print("Has : ", i , "%")
+             parimpar += 1 
+
     
     
     
