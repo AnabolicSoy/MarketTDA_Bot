@@ -7,3 +7,5 @@ know what the fuck I was doing, however, one of the bigger goals was to create a
 discretizes a fiber bundle computed from a market indicator space, within the global space fibers should be computed to have a tracable
 and non intersecting path with the sub space projection, however none of that was implemented.
 Attempts at creating procedural matrix operators that result from market indicators are also present however not fully finished.
+
+some unfinished code is a result of pure math conjecture and the ideas at the time may not be writen on the diagram files.
