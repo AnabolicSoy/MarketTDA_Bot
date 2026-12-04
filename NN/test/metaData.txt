@@ -1,0 +1,9 @@
+neuronStructure_Array : [10, 10, 10, 10]
+actFunc               : relu
+modelTimeInerval      : 1d
+dataType_Array        : ['P0', 'S']
+regressionMod         : 1
+outputIndex_Array     : ['DP', 'DTC', 'DV']
+optimizer_            : adam
+loss_                 : mse
+learningRate          : 0.001

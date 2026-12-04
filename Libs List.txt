@@ -1,0 +1,15 @@
+openpyxl
+
+customtkinter 
+tkinter 
+
+numpy
+
+gudhi
+
+scikit-learn
+
+TensorFlow
+keras
+
+sqlite3
