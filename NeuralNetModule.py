@@ -1,4 +1,4 @@
-from ast import match_case
+import ast
 import tensorflow as tf
 from tensorflow import keras
 from keras import layers
@@ -6,6 +6,7 @@ import numpy as np
 import dataSourceHandler as dsh
 import os 
 from keras import optimizers
+from sklearn.linear_model import LinearRegression
 
 # name                  : model name in stored file
 # neuronStructure_Array : Nx1 array, for n in N, n = neuron count per compute layer
@@ -13,7 +14,7 @@ from keras import optimizers
 # errorType             : quadratic,linear etc.
 # modelTimeInterval     : '1d' '1h' '15m' , where the data is sourced from in the dsm module
 # dataType_Array        : [R,P0,P1,S,O,N,B,W1,W2] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module
-# regressionMod         : [0,inf]                 || this will also determine the size of the input layer, how many days of data are fed to the input layer, { value = 1 => [n-1] input -> [n] output } { value = 2 => [n-2][n-1] input -> [n] output }
+# regressionMod         : [0,inf]                 || this will also determine the size of the input layer, how many extra past candles are fed to the input layer, { value = 0 => [n-1] input -> [n] output } { value = 1 => [n-1][n-2] input -> [n] output }
 # outputIndex_Array     : the output type is an array of IDs that map to the SQL table of proc_Ord0_Data_ , from which n values are selected as outputs 
 # optimization_         : optimization functions
 #loss_                  : loss functions 	
@@ -31,6 +32,88 @@ fileAdress = os.getcwd() + '/NN/'
 # > InputSet  : np array in binary format
 # > OutputSet : np array in binary format
 # > Model Weights and structure : .keras               
+# > Normalization : mean and std of the training part, .npz , created by TrainModel
+
+inputTables = {
+    'R'  : 'rawData_{}_s',
+    'P0' : 'proc_Ord0_Data_{}_s',
+    'P1' : 'proc_Ord1_Data_{}_s',
+    'S'  : 'secondOrderDelta_{}_s',
+    'O'  : 'operatorAnalysis_{}_s',
+}
+
+rawColumns = 'open,high,low,close,volume,tradeCount,takerVolume'   ## by name, the table may also hold the candle time
+
+outputColumns = ['DHL','DOC','DHO','DLC','DV','DTMR','DP','DTC']
+
+trainShare      = 0.70
+validationShare = 0.15   ## the remaining 15% is the test part
+
+
+# one row per candle, oldest first, with the columns of every selected table side by side
+
+def LoadInputTable(modelTimeInterval,dataType_Array):
+
+    dataSet = []
+
+    for x in dataType_Array:
+
+        if x == 'N' and modelTimeInterval == '1h':
+            tableName = 'nestedVertexComputation_1h_15min_s'
+        elif x in inputTables:
+            tableName = inputTables[x].format(modelTimeInterval)
+        else:
+            raise ValueError("data type not available for " + str(modelTimeInterval) + " : " + str(x))
+
+        dataSet.append( np.array( dsh.GetDataArray_SQL( tableName , rawColumns if x == 'R' else '*' ) , dtype = float ) )   ## NULL becomes NaN
+
+    if len( set( len(x) for x in dataSet ) ) != 1:
+        raise ValueError("length mismatch for data sets")
+
+    return np.hstack(dataSet)
+
+
+# current candle first, followed by the regressionMod previous ones
+
+def BuildInputRow(table,x,regressionMod):
+
+    return np.concatenate( [ table[x-z] for z in range(regressionMod+1) ] )
+
+
+# a sample at candle x has
+# input  : candles [x-regressionMod , x]
+# output : selected values of candle x+1
+# returns the x of every sample without NaN or infinite values, oldest first
+
+def ValidSampleIndex(table,targets,regressionMod):
+
+    validInput  = np.isfinite(table).all(axis=1)
+    validOutput = np.isfinite(targets).all(axis=1)
+
+    return np.array( [ x for x in range( regressionMod , len(table)-1 )
+                       if validInput[x-regressionMod:x+1].all() and validOutput[x+1] ] , dtype = int )
+
+
+def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
+
+    for x in outputIndex_Array:
+        if x not in outputColumns:
+            raise ValueError("output not available : " + str(x))
+
+    table = LoadInputTable(modelTimeInterval,dataType_Array)
+
+    targets = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s' , ','.join(outputIndex_Array)) , dtype = float )
+
+    if len(table) != len(targets):
+        raise ValueError("length mismatch between inputs and outputs")
+
+    sampleIndex = ValidSampleIndex(table,targets,regressionMod)
+
+    if len(sampleIndex) == 0:
+        raise ValueError("no valid samples")
+
+    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1]
+
 
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
    
@@ -41,6 +124,11 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if os.path.exists(fileAdress + str(name)):
         print(" Neural Net Name already exists")
         return 
+
+    if str(optimizer_) != 'adam':
+        raise ValueError("optimizer not available : " + str(optimizer_))
+
+    InputStructure,OutputStructure = BuildDataSet(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
 
     modelFolderPath = fileAdress + str(name)
 
@@ -58,145 +146,6 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
        f.write("loss_                 : " + str(loss_)                 + '\n')
        f.write("learningRate          : " + str(learningRate)          + '\n')
 
-    ##----------------------------------------------- Set Input -------------------------------------------##
-
-    dataSet = []
-    
-    usedDataSets = 0
-
-    for x in dataType_Array:
-         print(" > " + str(x))
-         match(x):
-            case 'R': 
-                dataSet.append( dsh.GetDataArray_SQL_AllCols('rawData_'+modelTimeInerval+'_s') ) 
-                usedDataSets += 1
-            case 'P0':
-                dataSet.append( dsh.GetDataArray_SQL_AllCols('proc_Ord0_Data_'+modelTimeInerval+'_s') )    
-                usedDataSets += 1
-            case 'P1':
-                dataSet.append( dsh.GetDataArray_SQL_AllCols('proc_Ord1_Data_'+modelTimeInerval+'_s') ) 
-                usedDataSets += 1
-            case 'S':
-                dataSet.append( dsh.GetDataArray_SQL_AllCols('secondOrderDelta_'+modelTimeInerval+'_s') ) 
-                usedDataSets += 1
-            case 'O':
-                dataSet.append( dsh.GetDataArray_SQL_AllCols('operatorAnalysis_'+modelTimeInerval+'_s') ) 
-                usedDataSets += 1
-            case 'N':
-                if modelTimeInerval == '1h':
-                    dataSet.append(  dsh.GetDataArray_SQL_AllCols('nestedVertexComputation_1h_15min_s') )
-                    usedDataSets += 1
-            case 'B':
-                print("Not Implemented B")
-            case 'W1':
-                print("Not Implemented W1")
-            case 'W2':
-                print("Not Implemented W2")
-
-    dataLength = len(dataSet[0])
-
-    for x in range(len(dataSet)):
-
-        if dataLength != len(dataSet[x]):
-            print(" ERROR : LENGTH MISSMATCH FOR DATA SETS")
-            return 0
-
-    InputStructure = []
-
-    for x in range( regressionMod ,dataLength-1):      ## Main Iterator, cycles dataSet intervals        
-        #print(" Interval : " + str(x) )
-        InputStructure.append( [] )
-
-        for z in range(regressionMod+1) :                ## Secondary Iterator, used to retrospect on n past dataSet intervals, and add them to current slot            
-            #print("  Regression : " + str(z))
-            
-            for y in range( usedDataSets ):              ## Third Iterator, used data sets                
-                #print("   DataSet : " + str(y))
-    
-                for k in range( len( dataSet[y][x-z] ) ):  ## Fourth Iterator, iterate for each individual value in each time interval set
-                    #print("    Element : " + str(k))
-                    InputStructure[-1].append(dataSet[y][x][k])    
-
-    inputLayerSize = len(InputStructure[0])
-
-    ##----------------------------------------------- Set Output -------------------------------------------##
-    
-    tempData = dsh.GetDataArray_SQL_AllCols('proc_Ord0_Data_'+modelTimeInerval+'_s')
-
-    OutputStructure = []
-
-    outputIndexArray_len = len(outputIndex_Array)
-
-    for x in range( 1+regressionMod ,dataLength):
-
-        OutputStructure.append( [0,] * outputIndexArray_len )
-
-        for y in range(outputIndexArray_len ):
-            
-            match(outputIndex_Array[y]):
-
-                case 'DHL':                 
-
-                    OutputStructure[-1][y] = tempData[x][0]
-
-                case 'DOC':
-
-                    OutputStructure[-1][y] = tempData[x][1]
-
-                case 'DHO':
-
-                    OutputStructure[-1][y] = tempData[x][2]
-
-                case 'DLC':
-
-                    OutputStructure[-1][y] = tempData[x][3]
-
-                case 'DV':
-
-                    OutputStructure[-1][y] = tempData[x][4]
-
-                case 'DTMR':
-
-                    if modelTimeInerval == '1d':
-
-                        OutputStructure[-1][y] = tempData[x][10]     
-
-                    if modelTimeInerval == '1h':
-
-                        OutputStructure[-1][y] = tempData[x][6]   
-                        
-                    if modelTimeInerval == '15m':
-
-                        OutputStructure[-1][y] = tempData[x][5]
-
-                case 'DP':
-
-                    if modelTimeInerval == '1d':
-
-                        OutputStructure[-1][y] = tempData[x][14]     
-
-                    if modelTimeInerval == '1h':
-
-                        OutputStructure[-1][y] = tempData[x][7]   
-                        
-                    if modelTimeInerval == '15m':
-
-                        OutputStructure[-1][y] = tempData[x][6]
-
-                case 'DTC':
-
-                    if modelTimeInerval == '1d':
-
-                        OutputStructure[-1][y] = tempData[x][15]     
-
-                    if modelTimeInerval == '1h':
-
-                        OutputStructure[-1][y] = tempData[x][8]   
-                        
-                    if modelTimeInerval == '15m':
-
-                        OutputStructure[-1][y] = tempData[x][7]
-
     print()
     print(  'InputStructure len   : ' + str(len(InputStructure)) )
     print(  'InputStructure len[0]: ' + str(len(InputStructure[0]))   )
@@ -204,50 +153,187 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     print(  'OutputStructure len   : ' + str(len(OutputStructure)) )
     print(  'OutputStructure len[0]: ' + str(len(OutputStructure[0])) )
 
-    ## last input value is ignored (no future correspondance)
-
-    ## first (regressionMod) input value is ignored ( no regression size match )
-
-    ## first (1+regressionMod) output value is ignored (no past correspondance and no regression size match )
-
     ##--------------------------------------- Save Model Input Output Data ---------------------------------##
     
-    np.save(modelFolderPath + str("/Output_Data"), np.array(OutputStructure) )
-    np.save(modelFolderPath + str("/Input_Data") , np.array(InputStructure)  )
+    np.save(modelFolderPath + str("/Output_Data"), OutputStructure )
+    np.save(modelFolderPath + str("/Input_Data") , InputStructure  )
     
     ##--------------------------------------- Create Model -------------------------------------------------##
 
+    layers_ = [ keras.Input( shape = (InputStructure.shape[1],) ) ]
 
-    inputLayer_settings = layers.Dense( neuronStructure_Array[0] , activation = actFunc , input_shape = (inputLayerSize,))
-    outputLayer_settings = layers.Dense( outputIndexArray_len ,activation = actFunc)
+    for x in neuronStructure_Array:
+        layers_.append( layers.Dense( int(x) , activation = actFunc ) )
 
-    layers_ = []
-
-    layers_.append( inputLayer_settings )
-    
-    for x in range(1,len(neuronStructure_Array)):
-        layers_.append( layers.Dense( int(x),activation = actFunc)  )
-
-    layers_.append(outputLayer_settings)
+    layers_.append( layers.Dense( len(outputIndex_Array) , activation = 'linear' ) )   ## linear, outputs can be negative
 
     model = keras.Sequential(layers_)
-    
-    opt = 0
-    
-    match(str(optimizer_)):
-        case "adam":
-            opt = optimizers.Adam(learning_rate= float(learningRate))
 
-    if opt == 0:
-        print(" optimizer not defined correctly ")
-        return
-
-    model.compile(optimizer = opt, loss = loss_)
+    model.compile(optimizer = optimizers.Adam(learning_rate= float(learningRate)), loss = loss_)
+    model.optimizer.build(model.trainable_variables)   ## saved with the model, otherwise Keras warns on load
  
-    model.save( str(modelFolderPath + "/modelData.keras"), '.keras' )
+    model.save( modelFolderPath + "/modelData.keras" )
 
-#def TrainModel("test",r,cycles,batchSize):
-#    np.load()    
+
+def ReadMetaData(name):
+
+    metaData = {}
+
+    with open( fileAdress + str(name) + "/metaData.txt" ) as f:
+        for line in f:
+            key,value = line.split(':',1)
+            metaData[key.strip()] = value.strip()
+
+    for key in ['neuronStructure_Array','dataType_Array','regressionMod','outputIndex_Array']:
+        metaData[key] = ast.literal_eval(metaData[key])
+
+    return metaData
+
+
+# slices for train, validation and test, in time order
+
+def SplitByTime(sampleCount):
+
+    trainEnd      = round( sampleCount * trainShare )
+    validationEnd = round( sampleCount * (trainShare + validationShare) )
+
+    return slice(0,trainEnd),slice(trainEnd,validationEnd),slice(validationEnd,sampleCount)
+
+
+def LoadSamples(name):
+
+    return np.load( fileAdress + str(name) + "/Input_Data.npy" ),np.load( fileAdress + str(name) + "/Output_Data.npy" )
+
+
+def LoadNormalization(name):
+
+    path = fileAdress + str(name) + "/normalization.npz"
+
+    if not os.path.exists(path):
+        raise ValueError("model is not trained : " + str(name))
+
+    with np.load(path) as f:
+        return dict(f)
+
+
+# maxCycles : upper limit of epochs
+# patience  : epochs without validation improvement before stopping, the best weights are kept
+# returns the loss history
+
+def TrainModel(name,maxCycles,batchSize,patience):
+
+    modelPath = fileAdress + str(name) + "/modelData.keras"
+
+    X,Y = LoadSamples(name)
+
+    train,validation,_ = SplitByTime(len(X))
+
+    norm = { 'inputMean'  : X[train].mean(axis=0) , 'inputStd'  : X[train].std(axis=0) ,
+             'outputMean' : Y[train].mean(axis=0) , 'outputStd' : Y[train].std(axis=0) }
+
+    for key in ['inputStd','outputStd']:
+        norm[key][ norm[key] == 0 ] = 1     ## constant columns
+
+    X = ( X - norm['inputMean']  ) / norm['inputStd']
+    Y = ( Y - norm['outputMean'] ) / norm['outputStd']
+
+    model = keras.models.load_model(modelPath)
+
+    earlyStop = keras.callbacks.EarlyStopping( monitor = 'val_loss' , patience = patience , restore_best_weights = True )
+
+    history = model.fit( X[train] , Y[train] , validation_data = (X[validation],Y[validation]) ,
+                         epochs = maxCycles , batch_size = batchSize , callbacks = [earlyStop] , verbose = 0 )
+
+    model.save(modelPath)
+    np.savez( fileAdress + str(name) + "/normalization.npz" , **norm )
+
+    return history.history
+
+
+# X in original units , returns predictions in original units
+
+def PredictSamples(name,X):
+
+    norm = LoadNormalization(name)
+
+    model = keras.models.load_model( fileAdress + str(name) + "/modelData.keras" , compile = False )
+
+    return model.predict( ( X - norm['inputMean'] ) / norm['inputStd'] , verbose = 0 ) * norm['outputStd'] + norm['outputMean']
+
+
+# predicts the candle after the last one in the data base , returns { output name : value }
+
+def PredictNextCandle(name):
+
+    metaData = ReadMetaData(name)
+
+    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] )
+
+    candleCount = len( dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'close' ) )
+
+    if len(table) != candleCount:     ## otherwise an old candle would be taken as the latest one
+        raise ValueError("processed data does not match the candles, run Process All Data")
+
+    if len(table) <= metaData['regressionMod']:
+        raise ValueError("not enough candles")
+
+    inputRow = BuildInputRow( table , len(table)-1 , metaData['regressionMod'] )
+
+    if not np.isfinite(inputRow).all():
+        raise ValueError("latest candles have invalid values")
+
+    prediction = PredictSamples( name , inputRow.reshape(1,-1) )[0]
+
+    return { key : float(value) for key,value in zip(metaData['outputIndex_Array'],prediction) }
+
+
+# DP is a percentage of the previous close , 100 = price does not change
+# mae       : mean absolute error, in percentage points
+# direction : % of candles with the right up / down call , None if the method never makes a call
+
+def ScoreDP(predicted,actual):
+
+    moved = actual != 100
+
+    direction = None
+
+    if (predicted != 100).any():
+        direction = float( np.mean( np.sign(predicted[moved]-100) == np.sign(actual[moved]-100) ) * 100 )
+
+    return { 'mae' : float( np.mean( np.abs(predicted-actual) ) ) , 'direction' : direction }
+
+
+# compares the model on the test part with "price does not change" and a linear regression on the same inputs
+
+def EvaluateModel(name):
+
+    dpIndex = ReadMetaData(name)['outputIndex_Array'].index('DP')
+
+    X,Y = LoadSamples(name)
+    Y = Y[:,dpIndex]
+
+    train,_,test = SplitByTime(len(X))
+
+    norm = LoadNormalization(name)
+    X_norm = ( X - norm['inputMean'] ) / norm['inputStd']
+
+    linear = LinearRegression().fit( X_norm[train] , Y[train] )
+
+    return { 'model'    : ScoreDP( PredictSamples(name,X[test])[:,dpIndex] , Y[test] ) ,
+             'noChange' : ScoreDP( np.full(len(Y[test]),100.0)             , Y[test] ) ,
+             'linear'   : ScoreDP( linear.predict(X_norm[test])            , Y[test] ) }
+
 
 if __name__ == "__main__":
-    CreateNewModel("test",[10,10,10,10],'relu','1d',['P0','S'],1,['DP','DTC','DV'],'adam','mse','0.001') 
+
+    modelName = "DP_1h"
+
+    if not os.path.exists(fileAdress + modelName):
+
+        keras.utils.set_random_seed(0)
+
+        CreateNewModel(modelName,[10,10,10,10],'relu','1h',['P0','S'],1,['DP'],'adam','mae','0.001')
+        TrainModel(modelName,200,256,8)
+
+    print(EvaluateModel(modelName))
+    print(PredictNextCandle(modelName))

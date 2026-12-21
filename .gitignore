@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 .pytest_cache/
 SQLite/mainData*
+NN/*/*_Data.npy

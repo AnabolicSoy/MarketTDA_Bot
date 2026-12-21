@@ -1,0 +1,227 @@
+import os
+import shutil
+import warnings
+
+import numpy as np
+import pytest
+
+import dataSourceHandler as dsh
+import NeuralNetModule as nnm
+
+COLS = {"1d": 16, "1h": 10, "15m": 8}
+ORD0_1H = ["DHL", "DOC", "DHO", "DLC", "DV", "DVM8", "DTMR", "DTMRMA8", "DP", "DTC"]
+
+
+@pytest.fixture(autouse=True)
+def clean_models():
+    yield
+    for name in os.listdir("NN"):
+        shutil.rmtree(os.path.join("NN", name))
+
+
+def fill(table, rows):
+    dsh.DeleteLibrary_SQL(table)
+    dsh.AddData2DArray_SQL(table, [list(row) for row in rows])
+
+
+def numbered(count, cols, offset=0):
+    """Every cell identifies its own row and column: row * 100 + column."""
+    return [[offset + row * 100 + col for col in range(cols)] for row in range(count)]
+
+
+def fill_processed(rows):
+    """Processed 1h indicators, with one raw candle per row as after Process All Data."""
+    fill("proc_Ord0_Data_1h_s", rows)
+    fill("rawData_1h_s", numbered(len(rows), len(dsh.cursor.execute("PRAGMA table_info(rawData_1h_s)").fetchall())))
+
+
+def create(name="m", neurons=(4,), interval="1h", types=("P0",), history=0, outputs=("DP",),
+           optimizer="adam", rate="0.01"):
+    return nnm.CreateNewModel(name, list(neurons), "relu", interval, list(types), history,
+                              list(outputs), optimizer, "mse", rate)
+
+
+def saved(name="m"):
+    return np.load(f"NN/{name}/Input_Data.npy"), np.load(f"NN/{name}/Output_Data.npy")
+
+
+def predictable_candles(count=400, seed=0):
+    """The next DP is a linear function of the current DV; everything else is noise."""
+    rng = np.random.default_rng(seed)
+    rows = rng.normal(100, 1, (count, 10))
+    rows[1:, ORD0_1H.index("DP")] = 100 + 0.5 * (rows[:-1, ORD0_1H.index("DV")] - 100)
+    return rows.tolist()
+
+
+# ---- CreateNewModel
+
+def test_history_holds_the_previous_candles():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill("secondOrderDelta_1h_s", numbered(6, 4, offset=5000))
+    create(types=("P0", "S"), history=1)
+    x, y = saved()
+    p0, s = numbered(6, 10), numbered(6, 4, offset=5000)
+    assert x[0].tolist() == p0[1] + s[1] + p0[0] + s[0]
+    assert len(x) == len(y) == 4
+    assert y[0, 0] == p0[2][8]
+
+
+def test_hidden_layers_use_the_requested_sizes():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    create(neurons=(7, 5, 3))
+    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    assert [layer.units for layer in model.layers] == [7, 5, 3, 1]
+
+
+def test_only_the_output_layer_is_linear():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    create(neurons=(7, 5))
+    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    assert [layer.activation.__name__ for layer in model.layers] == ["relu", "relu", "linear"]
+
+
+@pytest.mark.parametrize("interval, dp, dtc", [("1d", 14, 15), ("1h", 8, 9), ("15m", 6, 7)])
+def test_outputs_come_from_the_named_columns(interval, dp, dtc):
+    rows = numbered(5, COLS[interval])
+    fill(f"proc_Ord0_Data_{interval}_s", rows)
+    create(interval=interval, outputs=("DTC", "DP"))
+    assert saved()[1].tolist() == [[row[dtc], row[dp]] for row in rows[1:]]
+
+
+@pytest.mark.parametrize("bad", [None, float("inf")])
+def test_samples_with_invalid_values_are_skipped(bad):
+    rows = numbered(8, 10)
+    rows[3][5] = bad
+    fill("proc_Ord0_Data_1h_s", rows)
+    create(history=1)
+    x, y = saved()
+    # Row 3 is in the window of samples 3 and 4; DVM8 is not an output
+    assert x[:, 0].tolist() == [100, 200, 500, 600]
+    assert y[:, 0].tolist() == [208, 308, 608, 708]
+
+
+def test_valid_sample_index_gives_the_current_candle_of_each_sample():
+    table = np.array(numbered(8, 10), dtype=float)
+    table[3, 5] = np.nan
+    assert nnm.ValidSampleIndex(table, table[:, [8]], 1).tolist() == [1, 2, 5, 6]
+
+
+def test_raw_candles_use_only_price_and_volume_columns():
+    # rawData_* may also hold the candle time, which is not an indicator
+    columns = dsh.cursor.execute("PRAGMA table_info(rawData_1h_s)").fetchall()
+    rows = numbered(4, len(columns))
+    fill("rawData_1h_s", rows)
+    fill("proc_Ord0_Data_1h_s", numbered(4, 10))
+    create(types=("R",))
+    assert saved()[0].tolist() == [row[:7] for row in rows[:3]]
+
+
+def test_new_model_loads_without_warnings():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    create(neurons=(7, 5))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        nnm.keras.models.load_model("NN/m/modelData.keras")
+
+
+@pytest.mark.parametrize("options", [{"optimizer": "nope"}, {"types": ("XX",)}, {"outputs": ("XX",)}])
+def test_invalid_settings_leave_no_model_folder(options):
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    with pytest.raises(ValueError):
+        create(**options)
+    assert os.listdir("NN") == []
+
+
+# ---- TrainModel
+
+def test_split_is_ordered_70_15_15():
+    train, val, test = nnm.SplitByTime(200)
+    rows = list(range(200))
+    assert (len(rows[train]), len(rows[val]), len(rows[test])) == (140, 30, 30)
+    assert rows[train] + rows[val] + rows[test] == rows
+
+
+def test_normalization_is_computed_on_the_training_part_only():
+    rows = np.array(predictable_candles(201))
+    rows[150:] += 1000
+    fill("proc_Ord0_Data_1h_s", rows.tolist())
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    x, y = saved()
+    norm = np.load("NN/m/normalization.npz")
+    np.testing.assert_allclose(norm["inputMean"], x[:140].mean(axis=0))
+    np.testing.assert_allclose(norm["inputStd"], x[:140].std(axis=0))
+    np.testing.assert_allclose(norm["outputMean"], y[:140].mean(axis=0))
+    np.testing.assert_allclose(norm["outputStd"], y[:140].std(axis=0))
+
+
+def test_training_stops_early_and_keeps_the_best_weights():
+    fill("proc_Ord0_Data_1h_s", np.random.default_rng(1).normal(100, 1, (200, 10)).tolist())
+    create(neurons=(32,))
+    history = nnm.TrainModel("m", 500, 32, 5)
+    assert len(history["val_loss"]) < 500
+    x, y = saved()
+    norm = np.load("NN/m/normalization.npz")
+    _, val, _ = nnm.SplitByTime(len(x))
+    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    loss = model.evaluate((x[val] - norm["inputMean"]) / norm["inputStd"],
+                          (y[val] - norm["outputMean"]) / norm["outputStd"], verbose=0)
+    assert loss == pytest.approx(min(history["val_loss"]), rel=1e-3)
+
+
+# ---- PredictNextCandle
+
+def test_prediction_uses_the_latest_candles_in_original_units():
+    rows = predictable_candles()
+    fill_processed(rows)
+    create(neurons=(16,), history=1, rate="0.03")
+    nnm.TrainModel("m", 40, 32, 10)
+    rows.append([100.0] * 10)
+    rows[-1][ORD0_1H.index("DV")] = 101.5
+    fill_processed(rows)
+    assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(100.75, abs=0.2)
+
+
+def test_prediction_rejects_invalid_latest_candle():
+    rows = predictable_candles(100)
+    fill_processed(rows)
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    rows[-1][0] = None
+    fill_processed(rows)
+    with pytest.raises(ValueError):
+        nnm.PredictNextCandle("m")
+
+
+def test_prediction_requires_a_trained_model():
+    fill_processed(predictable_candles(100))
+    create()
+    with pytest.raises(ValueError):
+        nnm.PredictNextCandle("m")
+
+
+def test_prediction_rejects_processed_data_older_than_the_candles():
+    rows = predictable_candles(100)
+    fill_processed(rows)
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    fill("proc_Ord0_Data_1h_s", rows[:-1])
+    with pytest.raises(ValueError, match="Process All Data"):
+        nnm.PredictNextCandle("m")
+
+
+# ---- EvaluateModel
+
+def test_evaluation_compares_against_both_baselines_on_the_test_part():
+    fill("proc_Ord0_Data_1h_s", predictable_candles())
+    create(neurons=(16,), rate="0.03")
+    nnm.TrainModel("m", 40, 32, 10)
+    result = nnm.EvaluateModel("m")
+    _, y = saved()
+    actual = y[nnm.SplitByTime(len(y))[2], 0]
+    assert result["noChange"]["mae"] == pytest.approx(np.mean(np.abs(actual - 100)))
+    assert result["noChange"]["direction"] is None  # it never points up or down
+    assert result["linear"]["mae"] == pytest.approx(0, abs=1e-6)
+    assert result["linear"]["direction"] == 100
+    assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
+    assert result["model"]["direction"] > 85
