@@ -95,7 +95,8 @@ def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):
     code = "import dataSourceHandler"
     env = dict(os.environ, PYTHONPATH=os.path.dirname(dsh.__file__))
     subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, check=True, capture_output=True)
-    db = sqlite3.connect(tmp_path / "SQLite" / "mainData")
+    assert os.listdir(tmp_path / "SQLite") == ["market.db"]
+    db = sqlite3.connect(tmp_path / "SQLite" / "market.db")
     for interval in INTERVALS:
         for market in "sf":
             table = f"rawData_{interval}_{market}"

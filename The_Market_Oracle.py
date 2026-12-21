@@ -329,8 +329,6 @@ if __name__ == "__main__":
 
     print(baseAdress)
 
-    dataBase = sql.connect(baseAdress + '/SQLite/mainData')
-
     UpdateUI()
 
     print("-- running UI main Loop --")

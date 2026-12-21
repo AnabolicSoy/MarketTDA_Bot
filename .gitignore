@@ -2,5 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+# the database stays on disk only; mainData is its old name, still tracked in main
+SQLite/market.db*
 SQLite/mainData*
 NN/*/*_Data.npy

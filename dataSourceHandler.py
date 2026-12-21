@@ -18,7 +18,7 @@ baseAdress = os.getcwd()
 
 os.makedirs(baseAdress + '/SQLite', exist_ok=True)  # the database is not in git
 
-dataBase = sql.connect(baseAdress + '/SQLite/mainData')
+dataBase = sql.connect(baseAdress + '/SQLite/market.db')
 
 cursor = dataBase.cursor()
 
@@ -50,7 +50,7 @@ def UpgradePersistenceTables(cursor_):
 
 def startupSQLiteDataSources():
 
-    dataBase = sql.connect(baseAdress + '/SQLite/mainData')
+    dataBase = sql.connect(baseAdress + '/SQLite/market.db')
 
     cursor_ = dataBase.cursor()
 
