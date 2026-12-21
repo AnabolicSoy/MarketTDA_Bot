@@ -21,13 +21,16 @@ def AddData():
     
     print("ImportData --- Start")
     
-    if str(dropdown_TimeInterval.get()) == "all":
-        dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'1d') 
-        dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'1h') 
-        dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'15m') 
+    days = int(str(dropdown_Amount.get()).rstrip(" days"))
+    interval = str(dropdown_TimeInterval.get())
+
+    if interval == "all":
+        dsh.ImportRawData(days,'1d',True) 
+        dsh.ImportRawData(days,'1h',True) 
+        dsh.ImportRawData(days,'15m',True) 
    
     else:
-        dsh.ImportRawData(int(dropdown_Amount.get()),str(dropdown_TimeInterval.get() )) 
+        dsh.ImportRawData(days,interval,True) 
    
     UpdateUI()
     
@@ -224,7 +227,7 @@ def ProcessAllData():
 
 def PrintProcData():
 
-    data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d")
+    data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s")
 
     print(data)
 
@@ -237,7 +240,7 @@ def PrintProcData():
 
 def PrintRawData():
 
-    data = dsh.GetDataArray_SQL_AllCols("rawData_1d")
+    data = dsh.GetDataArray_SQL_AllCols("rawData_1d_s")
 
     print(data)
 
@@ -334,7 +337,7 @@ def DebugFunc_2():
 
        print(" === ZeroOrderIndicators_1h ")
 
-       A,B,C,D,E,F,G,H = dpm.ZeroOrderIndicators_1h( dsh.GetDataArray_SQL_AllCols("rawData_1h_s") )
+       A,B,C,D,E,*ignore = dpm.ZeroOrderIndicators_1h( dsh.GetDataArray_SQL_AllCols("rawData_1h_s") )
 
        print(" === FirstOrderIndicators ")
 
@@ -342,7 +345,7 @@ def DebugFunc_2():
       
        print(" === GetDataArray_SQL_AllCols ")
        
-       output_1,output_2,output_3 = dpm.operatorAnalysis_1h( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , avgVolPerTrade  , priceChangePerTrade )
+       output_1,output_2,output_3 = dpm.operatorAnalysis( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , avgVolPerTrade  , priceChangePerTrade , '1h' )
      
        #print(" ---------------------------------------- ")
        
@@ -355,7 +358,7 @@ def DebugFunc_2():
        #print(output_3)
        #print(" ---------------------------------------- ")
 
-       pastPriceDelta   = dpm.InterDayPriceDelta(dsh.GetDataArray_SQL_AllCols("rawData_1h_s"))
+       pastPriceDelta   = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols("rawData_1h_s"))
        
        X = []
        Z = []
@@ -422,15 +425,17 @@ def DebugFunc_3():
 
 
 
-rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3)
+if __name__ == "__main__":
 
-baseAdress = os.getcwd()
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3)
 
-print(baseAdress)
+    baseAdress = os.getcwd()
 
-dataBase = sql.connect(baseAdress + '/SQLite/mainData')
+    print(baseAdress)
 
-UpdateUI()
+    dataBase = sql.connect(baseAdress + '/SQLite/mainData')
 
-print("-- running UI main Loop --")
-rootUI.mainloop()
+    UpdateUI()
+
+    print("-- running UI main Loop --")
+    rootUI.mainloop()

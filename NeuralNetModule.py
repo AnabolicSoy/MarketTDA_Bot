@@ -249,5 +249,5 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
 #def TrainModel("test",r,cycles,batchSize):
 #    np.load()    
 
-CreateNewModel("test",[10,10,10,10],'relu','1d',['P0','S'],1,['DP','DTC','DV'],'adam','mse','0.001') 
-print()
+if __name__ == "__main__":
+    CreateNewModel("test",[10,10,10,10],'relu','1d',['P0','S'],1,['DP','DTC','DV'],'adam','mse','0.001') 
