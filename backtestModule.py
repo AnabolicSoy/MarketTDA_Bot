@@ -1,16 +1,24 @@
 """Checks whether the neural network predictions would have made money, on stored candles only.
 
     python backtestModule.py --interval 1h --fee 0.001 --seeds 11
+    python backtestModule.py --interval 1h --inputs P0,S,B,W1,W2 --horizon 24
 
 The samples are cut into equal blocks, in time order. The network trains on 4 blocks, trades the
 next one, moves one block forward and starts again, so it is never evaluated on data it was
 trained with. Trades are filled at the close of the candle where the decision is made, without
 slippage: raise the fee to account for it.
 
+The inputs are data types of NeuralNetModule, computed from the raw candles: P0, P1, S, O and the
+topology distances B, W1, W2. The clusters (C) are not supported, they would have to be fitted
+inside each window. With a horizon the network predicts the return over that many candles, and a
+buy is held for that long before deciding again.
+
 Nothing here sends orders or needs exchange keys.
 """
 
 import argparse
+import contextlib
+import io
 import os
 from dataclasses import dataclass
 
@@ -19,6 +27,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tensorflow as tf
 
+import TopologyModule as tpm
 import dataProcessingModule as dpm
 import dataSourceHandler as dsh
 
@@ -30,6 +39,12 @@ INDICATORS = {
     "1h": dpm.ZeroOrderIndicators_1h,
     "15m": dpm.ZeroOrderIndicators_15m,
 }
+
+# Input data types, named as in NeuralNetModule
+TOPOLOGY_METRICS = {"B": 0, "W1": 1, "W2": 2}  # position of each one in the rows of computePeriodDistances
+INPUT_TYPES = ("P0", "P1", "S", "O", *TOPOLOGY_METRICS)
+# DHL, DOC, DHO, DLC, DV, DTMR, DP, DTC: what both period intervals have, one point of a topology cloud
+SHARED_COLUMNS = {"15m": [0, 1, 2, 3, 4, 5, 6, 7], "1h": [0, 1, 2, 3, 4, 6, 8, 9]}
 
 # Network described in NN/test/metaData.txt, reduced to the output that matters here: the price
 HIDDEN_LAYERS = [10, 10, 10, 10]
@@ -43,6 +58,8 @@ MIN_TRADES = 30   # below this, a good result is indistinguishable from luck
 @dataclass
 class Settings:
     interval: str = "1h"
+    inputs: tuple = ("P0", "S")
+    horizon: int = 1        # candles ahead that the network predicts
     fee: float = 0.001      # paid on each side, as a fraction of the traded value
     seeds: int = 11         # odd, so that the median result belongs to one of them
     trainBlocks: int = 4
@@ -54,26 +71,80 @@ class Settings:
 
 @dataclass
 class Samples:
-    features: np.ndarray      # indicators of the decision candle, followed by those of the previous one
-    nextReturns: np.ndarray   # return of the candle after the decision
+    features: np.ndarray      # inputs of the decision candle, followed by those of the previous one
+    targets: np.ndarray       # return over the next `horizon` candles, what the network learns
+    nextReturns: np.ndarray   # return of the next candle, what a position earns
 
 
 ## Data ---------------------------------------------------------------------------------------
 
-def buildSamples(rows, interval):
-    with np.errstate(divide="ignore", invalid="ignore"):  # moving averages have no value at first
-        table = np.column_stack(INDICATORS[interval](rows) + dpm.secondOrderDelta(rows))
+def zeroOrderIndicators(rows, interval):
+    with np.errstate(divide="ignore", invalid="ignore"), contextlib.redirect_stdout(io.StringIO()):
+        return INDICATORS[interval](rows)
 
-    # secondOrderDelta needs three candles, so whatever it holds for the first two is not usable
-    valid = np.isfinite(table).all(axis=1)
-    valid[:2] = False
-    start = int(np.argmax(valid))
-    if not valid[start:].all():
-        raise ValueError(f"Invalid indicators at candle {start + int(np.argmin(valid[start:]))}")
+
+def topologyTables(rows, interval, metrics, periodRows):
+    """Distances of the newest day and week already closed when each candle closes.
+
+    Columns: day H0, day H1, week H0, week H1, as in NeuralNetModule.LoadTopologyTable.
+    """
+    if periodRows is None:
+        raise ValueError("Topology inputs need the 15m and 1h candles")
+
+    closeTimes = [row[7] + DAY_MS // CANDLES_PER_DAY[interval] for row in rows]
+    parts = {metric: [] for metric in metrics}
+    for periodInterval, candleMs, periodMs in tpm.PERIODS.values():
+        candles = periodRows[periodInterval]
+        points = np.column_stack(zeroOrderIndicators(candles, periodInterval))[:, SHARED_COLUMNS[periodInterval]]
+        distances = {row[1]: row for row in                  # keyed by the end of the period
+                     tpm.computePeriodDistances([candle[7] for candle in candles], points, candleMs, periodMs)}
+        newest = np.array([distances.get(tpm.periodStart(time, periodMs), [np.nan] * 8) for time in closeTimes], float)
+        for metric in metrics:
+            position = TOPOLOGY_METRICS[metric]
+            parts[metric].append(newest[:, [2 + position, 5 + position]])  # H0, H1
+    return {metric: np.hstack(tables) for metric, tables in parts.items()}
+
+
+def inputTable(rows, interval, inputs, periodRows=None):
+    """One row per candle with the columns of every data type, as NeuralNetModule feeds them to the network."""
+    unknown = [name for name in inputs if name not in INPUT_TYPES]
+    if unknown:
+        raise ValueError(f"Inputs not available: {', '.join(unknown)}")
+
+    topology = [name for name in inputs if name in TOPOLOGY_METRICS]
+    tables = topologyTables(rows, interval, topology, periodRows) if topology else {}
+
+    zeroOrder = zeroOrderIndicators(rows, interval)
+    with np.errstate(divide="ignore", invalid="ignore"), contextlib.redirect_stdout(io.StringIO()):
+        tables["P0"] = np.column_stack(zeroOrder)
+        tables["S"] = np.column_stack(dpm.secondOrderDelta(rows))
+        if "P1" in inputs or "O" in inputs:
+            firstOrder = dpm.FirstOrderIndicators(rows, *zeroOrder[:5])
+            tables["P1"] = np.column_stack(firstOrder)
+        if "O" in inputs:
+            states = dpm.operatorAnalysis(tables["P0"], *firstOrder[:2], interval)
+            tables["O"] = np.array([[state[0][0] for state in column] for column in states], float).T
+
+    return np.hstack([tables[name] for name in inputs])
+
+
+def buildSamples(rows, interval, inputs=Settings.inputs, periodRows=None, horizon=1):
+    if horizon < 1:
+        raise ValueError(f"The horizon must be at least 1 candle, not {horizon}")
+    table = inputTable(rows, interval, inputs, periodRows)
+
+    # Starts once every column has had a value. secondOrderDelta needs three candles.
+    hasValue = np.isfinite(table)
+    start = max(2, int(hasValue.argmax(axis=0).max()))
+    count = len(rows) - start - 1 - horizon
+    if not hasValue.any(axis=0).all() or count <= 0:
+        raise ValueError(f"Not enough data: {len(rows)} candles do not give a value to every input")
 
     close = np.array([float(row[3]) for row in rows])
-    features = np.hstack([table[start + 1:], table[start:-1]])
-    return Samples(features[:-1], close[start + 2:] / close[start + 1:-1] - 1)
+    features = np.hstack([table[start + 1:], table[start:-1]])[:count]
+    targets = close[start + 1 + horizon:] / close[start + 1:-horizon] - 1
+    nextReturns = close[start + 2:][:count] / close[start + 1:][:count] - 1
+    return Samples(features, targets, nextReturns)
 
 
 ## Walk-forward -------------------------------------------------------------------------------
@@ -90,10 +161,19 @@ def walkForwardWindows(sampleCount, trainBlocks, testBlocks):
             for start in range(firstTest, sampleCount, block)]
 
 
-def walkForwardPredict(samples, windows, fitPredict):
-    """Predicted returns for all the test blocks, in time order along the last axis."""
+def walkForwardPredict(samples, windows, fitPredict, horizon=1):
+    """Predicted returns for all the test blocks, in time order along the last axis.
+
+    With a horizon, the last training samples before a test block are left out: their targets use
+    candles that had not closed at the first decision.
+    """
+    trainLength = windows[0][1] - windows[0][0]
+    if not 1 <= horizon <= trainLength:  # beyond it, the end of the slice would wrap around to the future
+        raise ValueError(f"The horizon must be between 1 and {trainLength} candles, not {horizon}")
+
     return np.concatenate([
-        fitPredict(samples.features[trainStart:testStart], samples.nextReturns[trainStart:testStart],
+        fitPredict(samples.features[trainStart:testStart - horizon + 1],
+                   samples.targets[trainStart:testStart - horizon + 1],
                    samples.features[testStart:testEnd])
         for trainStart, testStart, testEnd in windows], axis=-1)
 
@@ -125,12 +205,16 @@ class SeedNetworks:
 
         # The newest part of the training data decides when to stop
         fitCount = int(len(trainX) * 0.8)
-        meanX, stdX = trainX[:fitCount].mean(axis=0), trainX[:fitCount].std(axis=0)
+        fit = trainX[:fitCount]
+        finite = np.isfinite(fit)
+        valueCount = np.maximum(finite.sum(axis=0), 1)
+        meanX = np.where(finite, fit, 0).sum(axis=0) / valueCount
+        stdX = np.sqrt(np.where(finite, (fit - meanX) ** 2, 0).sum(axis=0) / valueCount)
         meanY, stdY = trainY[:fitCount].mean(), trainY[:fitCount].std()
         stdX[stdX == 0] = 1
 
-        def scale(x):  # clipped, or a single volume spike dominates the prediction
-            return tf.constant(np.clip((x - meanX) / stdX, -5, 5), tf.float32)
+        def scale(x):  # a missing value counts as the average; clipped, or a volume spike dominates
+            return tf.constant(np.where(np.isfinite(x), np.clip((x - meanX) / stdX, -5, 5), 0), tf.float32)
 
         fitX, checkX = scale(trainX[:fitCount]), scale(trainX[fitCount:])
         scaledY = tf.constant((trainY - meanY) / stdY, tf.float32)
@@ -191,9 +275,22 @@ def breakEvenReturn(fee):
     return 1 / (1 - fee) ** 2 - 1
 
 
-def positionsFromPredictions(predictedReturns, fee):
-    """True where the predicted rise pays for buying and selling, otherwise out of the market."""
-    return predictedReturns > breakEvenReturn(fee)
+def positionsFromPredictions(predictedReturns, fee, horizon=1):
+    """True on the candles the position is held: a buy needs a predicted rise that pays for both fees.
+
+    It is then held for the whole horizon of that prediction before deciding again, otherwise a full
+    round trip would be paid for one candle of the rise. Out of the market, every candle decides.
+    """
+    buys = predictedReturns > breakEvenReturn(fee)
+    positions = np.zeros(len(buys), bool)
+    candle = 0
+    while candle < len(buys):
+        if buys[candle]:
+            positions[candle:candle + horizon] = True
+            candle += horizon
+        else:
+            candle += 1
+    return positions
 
 
 def tradeEdges(positions):
@@ -256,24 +353,27 @@ def compareWithRandom(positions, returns, settings, seed):
 
 ## Backtest -----------------------------------------------------------------------------------
 
-def runBacktest(rows, settings):
-    samples = buildSamples(rows, settings.interval)
+def runBacktest(rows, settings, periodRows=None):
+    """periodRows: the 15m and 1h candles by interval, only needed for the topology inputs."""
+    samples = buildSamples(rows, settings.interval, settings.inputs, periodRows, settings.horizon)
     windows = walkForwardWindows(len(samples.features), settings.trainBlocks, settings.testBlocks)
     networks = SeedNetworks(samples.features.shape[1], settings)
-    predictions = walkForwardPredict(samples, windows, networks.fitPredict)
+    predictions = walkForwardPredict(samples, windows, networks.fitPredict, settings.horizon)
 
     actual = samples.nextReturns[windows[0][1]:]
+    targets = samples.targets[windows[0][1]:]
     candlesPerDay = CANDLES_PER_DAY[settings.interval]
     runs = []
     for seed, predicted in enumerate(predictions):
-        positions = positionsFromPredictions(predicted, settings.fee)
+        positions = positionsFromPredictions(predicted, settings.fee, settings.horizon)
         runs.append({
             **computeMetrics(positions, actual, settings.fee, 365 * candlesPerDay),
             **compareWithRandom(positions, actual, settings, seed),
-            "correlation": np.corrcoef(predicted, actual)[0, 1],
+            "correlation": np.corrcoef(predicted, targets)[0, 1],
         })
 
-    closeTimes = [row[7] + DAY_MS // candlesPerDay for row in rows[-len(actual) - 1:]]
+    lastClose = len(rows) - settings.horizon  # the newest candle that a position is held on
+    closeTimes = [row[7] + DAY_MS // candlesPerDay for row in rows[lastClose - len(actual):lastClose + 1]]
     return {
         "runs": runs,
         "buyAndHold": computeMetrics(np.ones(len(actual), bool), actual, settings.fee, 365 * candlesPerDay),
@@ -316,10 +416,12 @@ def printReport(result, settings):
     candles = len(dates) - 1
     first, last = np.datetime_as_string(dates[[0, -1]], unit="D")
 
-    print(f"\n=== Backtest BTCUSDT {settings.interval}, fee {settings.fee:.2%} per side ===")
+    print(f"\n=== Backtest BTCUSDT {settings.interval}, inputs {'+'.join(settings.inputs)}, "
+          f"horizon {settings.horizon}, fee {settings.fee:.2%} per side ===")
     print(f"{settings.testBlocks} windows: train on {settings.trainBlocks * block} candles, trade the next {block}")
     print(f"Traded period: {first} to {last}, {candles} candles")
-    print(f"Buys when the predicted rise is above {breakEvenReturn(settings.fee):.3%}\n")
+    print(f"Buys when the rise predicted over {settings.horizon} candle(s) is above "
+          f"{breakEvenReturn(settings.fee):.3%}, then holds that long\n")
 
     # "Random >= net": share of the random entries that did at least as well as the network
     print(f"{'':14}{'Net return':>12}{'Max drawdown':>14}{'Trades':>8}{'Sharpe':>8}"
@@ -336,7 +438,8 @@ def printReport(result, settings):
     printRow("Median", medians(runs))
     printRow("Buy and hold", buyAndHold)
 
-    print(f"\nCorrelation is between predicted and real returns; within +-{2 / np.sqrt(candles):.3f} it is just noise")
+    noise = 2 / np.sqrt(candles / settings.horizon)  # overlapping targets are not independent
+    print(f"\nCorrelation is between predicted and real returns; within +-{noise:.3f} it is just noise")
     hasSignal, reasons = verdict(runs, buyAndHold)
     print("Verdict: signal worth pursuing" if hasSignal else "Verdict: no usable signal, " + "; ".join(reasons))
 
@@ -360,8 +463,10 @@ def saveChart(result, settings, path):
     ax.plot(dates, percent(median["equity"]), color="#257de0", linewidth=2,
             label=f"Network, median seed {median['netReturn']:+.1%}")
 
-    ax.set_title(f"BTCUSDT {settings.interval}: return on unseen data, after {settings.fee:.2%} fee per side",
-                 loc="left", color="#191919")
+    title = f"BTCUSDT {settings.interval}: return on unseen data, after {settings.fee:.2%} fee per side"
+    if (settings.inputs, settings.horizon) != (Settings.inputs, Settings.horizon):
+        title += f"\ninputs {'+'.join(settings.inputs)}, horizon {settings.horizon}"
+    ax.set_title(title, loc="left", color="#191919")
     ax.set_ylabel("Net return (%)", color="#666666")
     ax.tick_params(colors="#666666", length=0)
     ax.grid(axis="y", color="#e4e4e4", linewidth=0.8)
@@ -376,15 +481,25 @@ def saveChart(result, settings, path):
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Backtest of the neural network on stored candles")
     parser.add_argument("--interval", choices=CANDLES_PER_DAY, default=Settings.interval)
+    parser.add_argument("--inputs", type=lambda names: tuple(names.split(",")), default=Settings.inputs,
+                        help=f"comma separated, from {', '.join(INPUT_TYPES)}")
+    parser.add_argument("--horizon", type=int, default=Settings.horizon, help="candles ahead that are predicted")
     parser.add_argument("--fee", type=float, default=Settings.fee, help="per side, 0.001 = 0.1%%")
     parser.add_argument("--seeds", type=int, default=Settings.seeds)
     settings = Settings(**vars(parser.parse_args(arguments)))
 
-    result = runBacktest(dsh.GetDataArray_SQL_AllCols(f"rawData_{settings.interval}_s"), settings)
+    periodRows = None
+    if set(settings.inputs) & set(TOPOLOGY_METRICS):
+        periodRows = {interval: dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
+                      for interval, _, _ in tpm.PERIODS.values()}
+    result = runBacktest(dsh.GetDataArray_SQL_AllCols(f"rawData_{settings.interval}_s"), settings, periodRows)
     printReport(result, settings)
 
     os.makedirs("Img", exist_ok=True)
-    path = f"Img/backtest_{settings.interval}.png"
+    name = settings.interval
+    if (settings.inputs, settings.horizon) != (Settings.inputs, Settings.horizon):
+        name += f"_{'-'.join(settings.inputs)}_h{settings.horizon}"
+    path = f"Img/backtest_{name}.png"
     saveChart(result, settings, path)
     print(f"Chart: {path}")
 

@@ -1,14 +1,18 @@
 import os
+import re
 
 import numpy as np
 import pytest
 
+import NeuralNetModule as nnm
 import backtestModule as bt
 
 HOUR_MS = 3_600_000
+MONDAY = 4 * 24 * HOUR_MS  # 1970-01-05, so that the first week of the data is complete
+ALL_INPUTS = ("P0", "P1", "S", "O", "B", "W1", "W2")
 
 
-def candles(count, seed=0, momentum=0.0):
+def candles(count, seed=0, momentum=0.0, start=0, step=HOUR_MS):
     """Rows shaped like rawData_*; momentum links each return to the previous one."""
     rng = np.random.default_rng(seed)
     rows, price, change = [], 50000.0, 0.0
@@ -19,13 +23,20 @@ def candles(count, seed=0, momentum=0.0):
         low = min(price, close) * (1 - rng.uniform(0.001, 0.005))
         volume = rng.uniform(100, 1000)
         rows.append([str(price), str(high), str(low), str(close), str(volume),
-                     int(rng.integers(1000, 9000)), str(volume * rng.uniform(0.3, 0.7)), i * HOUR_MS])
+                     int(rng.integers(1000, 9000)), str(volume * rng.uniform(0.3, 0.7)), start + i * step])
         price = close
     return rows
 
 
 def closes(rows):
     return np.array([float(row[3]) for row in rows])
+
+
+def market(days):
+    """1h candles, and the 15m and 1h candles that the topology periods are computed from."""
+    hours = candles(days * 24, 5, start=MONDAY)
+    quarters = candles(days * 96, 6, start=MONDAY, step=HOUR_MS // 4)
+    return hours, {"15m": quarters, "1h": hours}
 
 
 # ---- samples
@@ -72,18 +83,32 @@ def test_too_little_data_is_rejected():
         bt.walkForwardWindows(599, trainBlocks=4, testBlocks=8)
 
 
-def test_model_only_sees_data_from_before_the_test_block():
+@pytest.mark.parametrize("horizon", [1, 24])
+def test_model_only_sees_data_from_before_the_test_block(horizon):
     index = np.arange(1200.0)
     windows = bt.walkForwardWindows(1200, 4, 8)
     seen = []
 
     def fitPredict(trainX, trainY, testX):
-        seen.append(max(trainX.max(), trainY.max()) < testX.min())
+        # trainY holds the last candle each target looks at, testX[0] the candle of the first decision
+        seen.append((trainY.max() <= testX.min(), len(trainX)))
         return testX[:, 0]
 
-    predicted = bt.walkForwardPredict(bt.Samples(index.reshape(-1, 1), index), windows, fitPredict)
+    samples = bt.Samples(index.reshape(-1, 1), index + horizon, index)
+    predicted = bt.walkForwardPredict(samples, windows, fitPredict, horizon)
     np.testing.assert_array_equal(predicted, index[400:])
-    assert seen == [True] * 8
+    assert seen == [(True, 400 - horizon + 1)] * 8
+
+
+@pytest.mark.parametrize("horizon", [0, 401, 700])
+def test_horizon_that_does_not_fit_the_training_window_is_rejected(horizon):
+    index = np.arange(1200.0)
+    samples = bt.Samples(index.reshape(-1, 1), index, index)
+    seen = []
+    with pytest.raises(ValueError, match="horizon"):
+        bt.walkForwardPredict(samples, bt.walkForwardWindows(1200, 4, 8),
+                              lambda *window: seen.append(window) or window[2][:, 0], horizon)
+    assert not seen
 
 
 # ---- networks
@@ -121,6 +146,18 @@ def test_seeds_do_not_influence_each_other(networks, pattern):
     np.testing.assert_allclose(alone[0], networks.fitPredict(*training)[0], rtol=1e-3, atol=1e-6)
 
 
+def test_missing_values_count_as_the_training_average(networks, pattern):
+    trainX, trainY, testX, _ = pattern
+    trainX = trainX.copy()
+    trainX[5, 1] = np.nan
+    holes, filled = testX.copy(), testX.copy()
+    holes[0, 1], holes[1, 1] = np.nan, np.inf
+    filled[:2, 1] = np.nanmean(trainX[:800, 1])  # the newest fifth only decides when to stop
+    predicted = networks.fitPredict(trainX, trainY, holes)
+    assert np.isfinite(predicted).all()
+    np.testing.assert_allclose(predicted, networks.fitPredict(trainX, trainY, filled), atol=1e-6)
+
+
 def test_each_seed_stops_early_and_keeps_its_best_weights(networks, monkeypatch):
     rng = np.random.default_rng(0)
     x, y = rng.normal(size=(300, 3)), rng.normal(size=300)  # noise: training longer only overfits
@@ -141,11 +178,90 @@ def test_each_seed_stops_early_and_keeps_its_best_weights(networks, monkeypatch)
         assert kept[seed] == pytest.approx(losses[:stop + 1].min())
 
 
+# ---- inputs and horizon
+
+def test_no_input_uses_anything_after_the_decision_candle():
+    rows, periodRows = market(40)
+    cut = 24 * 30 + 7  # in the middle of a day and of a week
+    end = rows[cut - 1][7] + HOUR_MS
+    steps = {"15m": HOUR_MS // 4, "1h": HOUR_MS}
+    earlier = {name: [row for row in data if row[7] + steps[name] <= end] for name, data in periodRows.items()}
+
+    full = bt.buildSamples(rows, "1h", ALL_INPUTS, periodRows)
+    part = bt.buildSamples(rows[:cut], "1h", ALL_INPUTS, earlier)
+    count = len(part.features)
+    assert count > 200  # the first weekly distance takes three weeks
+    np.testing.assert_allclose(part.features, full.features[:count])
+    np.testing.assert_allclose(part.targets, full.targets[:count])
+
+
+def test_inputs_are_the_ones_the_network_is_given(oracle):
+    rows, periodRows = market(40)
+    for name, data in periodRows.items():
+        bt.dsh.DeleteLibrary_SQL(f"rawData_{name}_s")
+        bt.dsh.AddData2DArray_SQL(f"rawData_{name}_s", data)
+    oracle.ProcessAllData()  # fills the processed tables and the persistence distances
+
+    X, Y, _ = nnm.BuildDataSet("1h", list(ALL_INPUTS), 1, ["DP"])
+    samples = bt.buildSamples(rows, "1h", ALL_INPUTS, periodRows)
+    np.testing.assert_allclose(samples.features[-500:], X[-500:], rtol=1e-9)
+    np.testing.assert_allclose(samples.targets[-500:], Y[-500:, 0] / 100 - 1, atol=1e-12)
+
+
+@pytest.mark.parametrize("inputs, message", [(("P0", "XX"), "XX"), (("W1",), "15m and 1h")])
+def test_inputs_that_can_not_be_built_are_rejected(inputs, message):
+    with pytest.raises(ValueError, match=message):
+        bt.buildSamples(candles(60), "1h", inputs)
+
+
+def test_horizon_below_one_candle_is_rejected():
+    with pytest.raises(ValueError, match="horizon"):
+        bt.buildSamples(candles(60), "1h", horizon=0)
+
+
+def test_longer_horizon_predicts_further_and_still_earns_candle_by_candle():
+    rows = candles(80)
+    close = closes(rows)
+    one, five = bt.buildSamples(rows, "1h"), bt.buildSamples(rows, "1h", horizon=5)
+    count = len(five.features)
+    assert count == len(one.features) - 4
+    np.testing.assert_allclose(five.features, one.features[:count])
+    np.testing.assert_allclose(five.nextReturns, one.nextReturns[:count])
+    np.testing.assert_allclose(one.targets, one.nextReturns)
+    assert five.targets[-1] == pytest.approx(close[-1] / close[-6] - 1)
+
+
+def test_command_line_accepts_inputs_and_horizon(monkeypatch, capsys):
+    _, periodRows = market(50)
+    tables = []
+
+    def load(table):
+        tables.append(table)
+        return periodRows[table.split("_")[1]]
+
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", load)
+    bt.main(["--inputs", "P0,S,W1", "--horizon", "4", "--seeds", "1"])
+    out = capsys.readouterr().out
+    assert sorted(set(tables)) == ["rawData_15m_s", "rawData_1h_s"]
+    assert "inputs P0+S+W1, horizon 4" in out
+    traded = int(re.search(r"(\d+) candles\nBuys", out).group(1))
+    assert f"within +-{2 / np.sqrt(traded / 4):.3f}" in out  # overlapping targets are not independent
+    assert os.path.getsize("Img/backtest_1h_P0-S-W1_h4.png") > 1000
+
+
 # ---- trading rule and costs
 
 def test_buys_only_when_the_predicted_rise_pays_both_fees():
     positions = bt.positionsFromPredictions(np.array([0.00199, 0.00201, -0.05, 0.0]), fee=0.001)
     assert positions.tolist() == [False, True, False, False]
+
+
+def test_a_buy_is_held_for_the_predicted_horizon_before_deciding_again():
+    # rises predicted at candles 1, 2 (while already in), 4 (when the first buy ends) and 9
+    predicted = np.array([0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 0]) * 0.01
+    positions = bt.positionsFromPredictions(predicted, fee=0.001, horizon=3)
+    assert positions.tolist() == [False, True, True, True, True, True, True, False, False, True, True]
+    assert bt.tradeEdges(positions)[0].sum() == 2  # carrying on is not a new buy
 
 
 def test_fees_are_paid_once_per_trade_and_side():
