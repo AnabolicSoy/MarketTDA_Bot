@@ -1,0 +1,233 @@
+import os
+import shutil
+
+import numpy as np
+import pytest
+
+import clusterAnalysisModule as cam
+import dataSourceHandler as dsh
+import NeuralNetModule as nnm
+
+
+def blobs(count, centers, seed=0):
+    """Rows cycling through well separated centers: row i belongs to center i % len(centers)."""
+    rng = np.random.default_rng(seed)
+    return np.array([rng.normal(centers[i % len(centers)], 0.1) for i in range(count)])
+
+
+THREE = [(0, 0), (10, 0), (0, 10)]
+
+
+# ---- FitClusters / AssignClusters
+
+def test_number_of_clusters_is_found_from_the_data():
+    data = blobs(90, THREE)
+    model = cam.FitClusters(data)
+    labels = cam.AssignClusters(model, data)
+    assert len(model["centroids"]) == 3
+    for i in range(3):
+        assert set(labels[i::3]) == {labels[i]}
+    assert len(set(labels[:3])) == 3
+
+
+def test_new_candles_get_the_nearest_cluster():
+    data = blobs(90, THREE)
+    model = cam.FitClusters(data)
+    known = cam.AssignClusters(model, data)
+    assert cam.AssignClusters(model, [(9, 1), (1, 9)]).tolist() == [known[1], known[2]]
+
+
+def test_scale_of_a_column_does_not_change_the_clusters():
+    data = blobs(90, THREE)
+    scaled = data * [1, 100000]
+    labels = cam.AssignClusters(cam.FitClusters(data), data)
+    assert cam.AssignClusters(cam.FitClusters(scaled), scaled).tolist() == labels.tolist()
+
+
+@pytest.mark.parametrize("bad", [None, float("inf"), float("nan")])
+def test_invalid_candles_are_not_fitted_and_have_no_cluster(bad):
+    data = blobs(90, THREE)
+    dirty = [list(row) for row in data] + [[bad, 0]]
+    model = cam.FitClusters(dirty)
+    np.testing.assert_array_equal(model["mean"], cam.FitClusters(data)["mean"])
+    labels = cam.AssignClusters(model, dirty)
+    assert labels[-1] == -1
+    assert (labels[:-1] >= 0).all()
+
+
+def test_one_extreme_candle_does_not_take_a_cluster_for_itself():
+    data = np.vstack([blobs(200, [(0, 0), (10, 0)]), [[5, 100000]]])
+    labels = cam.AssignClusters(cam.FitClusters(data), data)
+    assert np.bincount(labels).min() > 1
+
+
+def test_constant_column_is_harmless():
+    data = np.column_stack([blobs(90, THREE), np.full(90, 7.0)])
+    assert len(cam.FitClusters(data)["centroids"]) == 3
+
+
+def test_too_few_valid_candles_is_an_error():
+    with pytest.raises(ValueError):
+        cam.FitClusters([[None, 1]] * 50 + [[1, 2], [3, 4]])
+
+
+# ---- TransitionMatrix
+
+def test_transition_probabilities_go_from_row_to_next_column():
+    counts, probabilities = cam.TransitionMatrix([0, 1, 0, 0, 1], 2)
+    assert counts.tolist() == [[1, 2], [1, 0]]
+    np.testing.assert_allclose(probabilities, [[1 / 3, 2 / 3], [1, 0]])
+
+
+def test_transitions_through_candles_without_cluster_are_skipped():
+    counts, _ = cam.TransitionMatrix([0, -1, 1, 1], 2)
+    assert counts.tolist() == [[0, 0], [0, 1]]
+
+
+def test_cluster_never_left_has_unknown_probabilities():
+    _, probabilities = cam.TransitionMatrix([0, 0, 1], 2)
+    assert np.isnan(probabilities[1]).all()
+
+
+# ---- NextPriceChange
+
+def test_price_change_is_the_one_of_the_next_candle():
+    # changes[i] is the change from candle i to candle i + 1; the last candle has none
+    result = cam.NextPriceChange([0, 1, 0, 1, 0], [0.1, -0.2, 0.3, -0.4], 2, 2)
+    np.testing.assert_allclose(result["mean"], [0.2, -0.3])
+    assert result["size"].tolist() == [2, 2]
+
+
+def test_small_clusters_have_no_average_change():
+    result = cam.NextPriceChange([0, 0, 0, 1, 0], [0.1, 0.1, 0.1, 0.9], 2, 2)
+    assert result["mean"][0] == pytest.approx(0.1)
+    assert np.isnan(result["mean"][1])
+    assert result["size"].tolist() == [3, 1]
+
+
+# ---- AnalyseClusters
+
+def fill(count=120):
+    rng = np.random.default_rng(3)
+    centers = [(0,) * 10, (9,) * 10]
+    for table, cols in (("proc_Ord0_Data", 10), ("proc_Ord1_Data", 7), ("secondOrderDelta", 4)):
+        dsh.DeleteLibrary_SQL(f"{table}_1h_s")
+        dsh.AddData2DArray_SQL(f"{table}_1h_s", blobs(count, [c[:cols] for c in centers]).tolist())
+    rows = [row + [i] for i, row in enumerate(rng.uniform(90, 110, (count, 7)).tolist())]
+    dsh.DeleteLibrary_SQL("rawData_1h_s")
+    dsh.AddData2DArray_SQL("rawData_1h_s", rows)
+    return [row[3] for row in rows]
+
+
+def test_analysis_covers_the_three_spaces():
+    close = fill()
+    result = cam.AnalyseClusters("1h", 80, minSize=5)
+    assert list(result) == ["S0", "S1", "S2"]
+    for space in result.values():
+        labels = space["labels"]
+        assert len(labels) == 120
+        np.testing.assert_allclose(space["transitions"], [[0, 1], [1, 0]])
+        change = np.array(close[1:80]) / np.array(close[:79]) - 1
+        assert space["priceChange"]["mean"][labels[0]] == pytest.approx(change[0::2].mean())
+
+
+def test_analysis_ignores_everything_after_the_training_period():
+    fill()
+    before = cam.AnalyseClusters("1h", 80, minSize=5)
+    for table in ("rawData", "proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta"):
+        column = dsh.cursor.execute(f"PRAGMA table_info({table}_1h_s)").fetchall()[3][1]
+        dsh.cursor.execute(f"UPDATE {table}_1h_s SET {column} = {column} + 500 WHERE rowid IN "
+                           f"(SELECT rowid FROM {table}_1h_s ORDER BY rowid LIMIT -1 OFFSET 80)")
+    after = cam.AnalyseClusters("1h", 80, minSize=5)
+    for name in before:
+        for key in ("low", "high", "mean", "std", "centroids"):
+            np.testing.assert_array_equal(before[name]["model"][key], after[name]["model"][key])
+        np.testing.assert_array_equal(before[name]["transitions"], after[name]["transitions"])
+        np.testing.assert_array_equal(before[name]["priceChange"]["mean"], after[name]["priceChange"]["mean"])
+
+
+# ---- Model input
+
+def test_cluster_input_marks_the_cluster_of_each_space():
+    fill()
+    models = cam.FitClusterSpaces("1h", 80)
+    rows = np.array(cam.ClusterInput("1h", models))
+    assert rows.shape == (120, 6)
+    assert (rows.reshape(120, 3, 2).sum(axis=2) == 1).all()
+    labels = cam.AnalyseClusters("1h", 80)["S1"]["labels"]
+    assert rows[:, 2:4].argmax(axis=1).tolist() == labels.tolist()
+
+
+def test_cluster_input_is_all_zero_without_a_cluster():
+    fill()
+    models = cam.FitClusterSpaces("1h", 80)
+    dsh.cursor.execute("UPDATE proc_Ord1_Data_1h_s SET EDP = NULL WHERE rowid = "
+                       "(SELECT MAX(rowid) FROM proc_Ord1_Data_1h_s)")
+    assert cam.ClusterInput("1h", models)[-1][2:4] == [0, 0]
+
+
+def test_saved_clusters_give_the_same_input(tmp_path):
+    fill()
+    models = cam.FitClusterSpaces("1h", 80)
+    path = str(tmp_path / "clusters.npz")
+    cam.SaveClusterSpaces(path, models)
+    assert cam.ClusterInput("1h", cam.LoadClusterSpaces(path)) == cam.ClusterInput("1h", models)
+
+
+# ---- CreateNewModel with the cluster input
+
+@pytest.fixture
+def create():
+    def create(name, types):
+        nnm.CreateNewModel(name, [4], "relu", "1h", types, 1, ["DP"], "adam", "mse", "0.01")
+        return np.load(f"NN/{name}/Input_Data.npy")
+
+    yield create
+    for name in os.listdir("NN"):
+        shutil.rmtree(os.path.join("NN", name))
+
+
+def test_model_input_includes_the_clusters_of_each_candle(create):
+    fill()
+    plain = create("plain", ["P0"])
+    withClusters = create("clusters", ["P0", "C"])
+    clusters = np.array(cam.ClusterInput("1h", cam.LoadClusterSpaces("NN/clusters/clusters.npz")))
+    # Samples are candles 1 to 118: the current candle first, then the previous one
+    np.testing.assert_array_equal(withClusters[:, :10], plain[:, :10])
+    np.testing.assert_array_equal(withClusters[:, 10:16], clusters[1:119])
+    np.testing.assert_array_equal(withClusters[:, 16:26], plain[:, 10:])
+    np.testing.assert_array_equal(withClusters[:, 26:], clusters[0:118])
+
+
+def test_model_clusters_come_from_the_training_samples_only(create):
+    fill()
+    create("m", ["P0", "C"])
+    saved = cam.LoadClusterSpaces("NN/m/clusters.npz")
+    # 70% of the 118 samples are 83, the last one is candle 83
+    expected = cam.FitClusterSpaces("1h", 84)
+    for name in expected:
+        for key in expected[name]:
+            np.testing.assert_array_equal(saved[name][key], expected[name][key])
+
+
+def test_clusters_can_be_the_only_input(create):
+    fill()
+    assert create("m", ["C"]).shape == (118, 12)
+
+
+def test_model_without_the_cluster_input_has_no_clusters(create):
+    fill()
+    create("m", ["P0"])
+    assert not os.path.exists("NN/m/clusters.npz")
+
+
+def test_prediction_uses_the_clusters_the_model_was_created_with(create, monkeypatch):
+    fill()
+    create("m", ["P0", "C"])
+    nnm.TrainModel("m", 1, 32, 5)
+    fill(200)
+    monkeypatch.setattr(cam, "FitClusterSpaces", None)  # fitting again would change the meaning of the inputs
+    clusters = cam.ClusterInput("1h", cam.LoadClusterSpaces("NN/m/clusters.npz"))
+    values = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s")
+    row = np.array([[*values[-1], *clusters[-1], *values[-2], *clusters[-2]]])
+    assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(nnm.PredictSamples("m", row)[0, 0])

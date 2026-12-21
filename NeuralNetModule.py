@@ -4,6 +4,7 @@ from tensorflow import keras
 from keras import layers
 import numpy as np
 import dataSourceHandler as dsh
+import clusterAnalysisModule as cam
 import TopologyModule as tpm
 import os 
 from keras import optimizers
@@ -14,7 +15,7 @@ from sklearn.linear_model import LinearRegression
 # actFunc               : neuron activation Function 
 # errorType             : quadratic,linear etc.
 # modelTimeInterval     : '1d' '1h' '15m' , where the data is sourced from in the dsm module
-# dataType_Array        : [R,P0,P1,S,O,N,B,W1,W2] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module
+# dataType_Array        : [R,P0,P1,S,O,N,C,B,W1,W2] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module , C = current cluster in each indicator space ( clusterAnalysisModule )
 # regressionMod         : [0,inf]                 || this will also determine the size of the input layer, how many extra past candles are fed to the input layer, { value = 0 => [n-1] input -> [n] output } { value = 1 => [n-1][n-2] input -> [n] output }
 # outputIndex_Array     : the output type is an array of IDs that map to the SQL table of proc_Ord0_Data_ , from which n values are selected as outputs 
 # optimization_         : optimization functions
@@ -34,6 +35,7 @@ fileAdress = os.getcwd() + '/NN/'
 # > OutputSet : np array in binary format
 # > Model Weights and structure : .keras               
 # > Normalization : mean and std of the training part, .npz , created by TrainModel
+# > Clusters : clusters of the training part, .npz , only with the C data type
 
 inputTables = {
     'R'  : 'rawData_{}_s',
@@ -81,12 +83,17 @@ def LoadTopologyTable(modelTimeInterval,dataType):
 
 
 # one row per candle, oldest first, with the columns of every selected table side by side
+# clusterSpaces : fitted clusters, only needed for the C data type
 
-def LoadInputTable(modelTimeInterval,dataType_Array):
+def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
 
     dataSet = []
 
     for x in dataType_Array:
+
+        if x == 'C':
+            dataSet.append( np.array( cam.ClusterInput(modelTimeInterval,clusterSpaces) , dtype = float ) )
+            continue
 
         if x in topologyColumns:
             dataSet.append( LoadTopologyTable(modelTimeInterval,x) )
@@ -128,15 +135,38 @@ def ValidSampleIndex(table,targets,regressionMod):
                        if validInput[x-regressionMod:x+1].all() and validOutput[x+1] ] , dtype = int )
 
 
+# clusters fitted on the candles of the training part only
+# the cluster input is never invalid, so the samples are the same with and without it
+
+def FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets):
+
+    otherTypes = [ x for x in dataType_Array if x != 'C' ]
+
+    table = LoadInputTable(modelTimeInterval,otherTypes) if otherTypes else np.empty( (len(targets),0) )
+
+    sampleIndex = ValidSampleIndex(table,targets,regressionMod)
+
+    train,_,_ = SplitByTime(len(sampleIndex))
+
+    if len(sampleIndex[train]) == 0:
+        raise ValueError("no valid samples")
+
+    return cam.FitClusterSpaces( modelTimeInterval , sampleIndex[train][-1]+1 )
+
+
+# returns inputs, outputs and the clusters used by the C data type ( None without it )
+
 def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
 
     for x in outputIndex_Array:
         if x not in outputColumns:
             raise ValueError("output not available : " + str(x))
 
-    table = LoadInputTable(modelTimeInterval,dataType_Array)
-
     targets = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s' , ','.join(outputIndex_Array)) , dtype = float )
+
+    clusterSpaces = FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets) if 'C' in dataType_Array else None
+
+    table = LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces)
 
     if len(table) != len(targets):
         raise ValueError("length mismatch between inputs and outputs")
@@ -146,7 +176,7 @@ def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     if len(sampleIndex) == 0:
         raise ValueError("no valid samples")
 
-    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1]
+    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],clusterSpaces
 
 
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
@@ -162,7 +192,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if str(optimizer_) != 'adam':
         raise ValueError("optimizer not available : " + str(optimizer_))
 
-    InputStructure,OutputStructure = BuildDataSet(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
+    InputStructure,OutputStructure,clusterSpaces = BuildDataSet(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
 
     modelFolderPath = fileAdress + str(name)
 
@@ -191,6 +221,9 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     
     np.save(modelFolderPath + str("/Output_Data"), OutputStructure )
     np.save(modelFolderPath + str("/Input_Data") , InputStructure  )
+
+    if clusterSpaces is not None:
+        cam.SaveClusterSpaces( modelFolderPath + "/clusters.npz" , clusterSpaces )
     
     ##--------------------------------------- Create Model -------------------------------------------------##
 
@@ -301,7 +334,9 @@ def PredictNextCandle(name):
 
     metaData = ReadMetaData(name)
 
-    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] )
+    clusterSpaces = cam.LoadClusterSpaces( fileAdress + str(name) + "/clusters.npz" ) if 'C' in metaData['dataType_Array'] else None
+
+    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces )
 
     candleCount = len( dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'close' ) )
 
