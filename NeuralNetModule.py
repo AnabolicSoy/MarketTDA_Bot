@@ -33,6 +33,7 @@ fileAdress = os.getcwd() + '/NN/'
 # > Meta Data : model settings ( neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate) , .txt
 # > InputSet  : np array in binary format
 # > OutputSet : np array in binary format
+# > CurrentSet : outputs of the current candle of each sample , np array in binary format
 # > Model Weights and structure : .keras               
 # > Normalization : mean and std of the training part, .npz , created by TrainModel
 # > Clusters : clusters of the training part, .npz , only with the C data type
@@ -154,9 +155,10 @@ def FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets):
     return cam.FitClusterSpaces( modelTimeInterval , sampleIndex[train][-1]+1 )
 
 
-# returns inputs, outputs and the clusters used by the C data type ( None without it )
+# returns inputs, outputs, the outputs of the current candle of each sample
+# and the clusters used by the C data type ( None without it )
 
-def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
+def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
 
     for x in outputIndex_Array:
         if x not in outputColumns:
@@ -176,7 +178,16 @@ def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     if len(sampleIndex) == 0:
         raise ValueError("no valid samples")
 
-    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],clusterSpaces
+    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces
+
+
+# returns inputs, outputs and the clusters used by the C data type ( None without it )
+
+def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
+
+    InputStructure,OutputStructure,_,clusterSpaces = BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array)
+
+    return InputStructure,OutputStructure,clusterSpaces
 
 
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
@@ -192,7 +203,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if str(optimizer_) != 'adam':
         raise ValueError("optimizer not available : " + str(optimizer_))
 
-    InputStructure,OutputStructure,clusterSpaces = BuildDataSet(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
+    InputStructure,OutputStructure,CurrentStructure,clusterSpaces = BuildSamples(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
 
     modelFolderPath = fileAdress + str(name)
 
@@ -221,6 +232,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     
     np.save(modelFolderPath + str("/Output_Data"), OutputStructure )
     np.save(modelFolderPath + str("/Input_Data") , InputStructure  )
+    np.save(modelFolderPath + str("/Current_Data") , CurrentStructure )
 
     if clusterSpaces is not None:
         cam.SaveClusterSpaces( modelFolderPath + "/clusters.npz" , clusterSpaces )
@@ -356,30 +368,43 @@ def PredictNextCandle(name):
     return { key : float(value) for key,value in zip(metaData['outputIndex_Array'],prediction) }
 
 
-# DP is a percentage of the previous close , 100 = price does not change
 # mae       : mean absolute error, in percentage points
-# direction : % of candles with the right up / down call , None if the method never makes a call
+# direction : % of candles with the right up / down call against the reference , None if the method never makes a call
 
-def ScoreDP(predicted,actual):
+def ScorePrediction(predicted,actual,reference):
 
-    moved = actual != 100
+    moved = actual != reference
 
     direction = None
 
-    if (predicted != 100).any():
-        direction = float( np.mean( np.sign(predicted[moved]-100) == np.sign(actual[moved]-100) ) * 100 )
+    if (predicted != reference).any():
+        direction = float( np.mean( np.sign(predicted-reference)[moved] == np.sign(actual-reference)[moved] ) * 100 )
 
     return { 'mae' : float( np.mean( np.abs(predicted-actual) ) ) , 'direction' : direction }
 
 
-# compares the model on the test part with "price does not change" and a linear regression on the same inputs
+# compares the model on the test part with "no change" and a linear regression on the same inputs
+# DP  : close as a percentage of the previous close , no change = 100
+# DHL : high as a percentage of the low             , no change = same value as the current candle
 
 def EvaluateModel(name):
 
-    dpIndex = ReadMetaData(name)['outputIndex_Array'].index('DP')
+    outputs = ReadMetaData(name)['outputIndex_Array']
+
+    output = 'DP' if 'DP' in outputs else 'DHL'
+
+    if output not in outputs:
+        raise ValueError("evaluation needs a DP or DHL output")
+
+    index = outputs.index(output)
 
     X,Y = LoadSamples(name)
-    Y = Y[:,dpIndex]
+    Y = Y[:,index]
+
+    if output == 'DP':
+        reference = np.full(len(Y),100.0)
+    else:
+        reference = np.load( fileAdress + str(name) + "/Current_Data.npy" )[:,index]
 
     train,_,test = SplitByTime(len(X))
 
@@ -388,21 +413,23 @@ def EvaluateModel(name):
 
     linear = LinearRegression().fit( X_norm[train] , Y[train] )
 
-    return { 'model'    : ScoreDP( PredictSamples(name,X[test])[:,dpIndex] , Y[test] ) ,
-             'noChange' : ScoreDP( np.full(len(Y[test]),100.0)             , Y[test] ) ,
-             'linear'   : ScoreDP( linear.predict(X_norm[test])            , Y[test] ) }
+    return { 'model'    : ScorePrediction( PredictSamples(name,X[test])[:,index] , Y[test] , reference[test] ) ,
+             'noChange' : ScorePrediction( reference[test]                      , Y[test] , reference[test] ) ,
+             'linear'   : ScorePrediction( linear.predict(X_norm[test])         , Y[test] , reference[test] ) }
 
 
 if __name__ == "__main__":
 
-    modelName = "DP_1h"
+    for output in ['DP','DHL']:     ## price change and range of the next candle
 
-    if not os.path.exists(fileAdress + modelName):
+        modelName = output + "_1h"
 
-        keras.utils.set_random_seed(0)
+        if not os.path.exists(fileAdress + modelName):
 
-        CreateNewModel(modelName,[10,10,10,10],'relu','1h',['P0','S'],1,['DP'],'adam','mae','0.001')
-        TrainModel(modelName,200,256,8)
+            keras.utils.set_random_seed(0)
 
-    print(EvaluateModel(modelName))
-    print(PredictNextCandle(modelName))
+            CreateNewModel(modelName,[10,10,10,10],'relu','1h',['P0','S'],1,[output],'adam','mae','0.001')
+            TrainModel(modelName,200,256,8)
+
+        print(modelName, EvaluateModel(modelName))
+        print(modelName, PredictNextCandle(modelName))

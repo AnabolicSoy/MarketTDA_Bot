@@ -45,11 +45,11 @@ def saved(name="m"):
     return np.load(f"NN/{name}/Input_Data.npy"), np.load(f"NN/{name}/Output_Data.npy")
 
 
-def predictable_candles(count=400, seed=0):
-    """The next DP is a linear function of the current DV; everything else is noise."""
+def predictable_candles(count=400, seed=0, target="DP"):
+    """The next target value is a linear function of the current DV; everything else is noise."""
     rng = np.random.default_rng(seed)
     rows = rng.normal(100, 1, (count, 10))
-    rows[1:, ORD0_1H.index("DP")] = 100 + 0.5 * (rows[:-1, ORD0_1H.index("DV")] - 100)
+    rows[1:, ORD0_1H.index(target)] = 100 + 0.5 * (rows[:-1, ORD0_1H.index("DV")] - 100)
     return rows.tolist()
 
 
@@ -225,3 +225,32 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
     assert result["linear"]["direction"] == 100
     assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
     assert result["model"]["direction"] > 85
+
+
+def test_range_is_compared_with_the_range_of_the_current_candle():
+    # The current range is not among these inputs
+    fill("proc_Ord0_Data_1h_s", numbered(40, 10))
+    fill("secondOrderDelta_1h_s", numbered(40, 4, offset=5000))
+    create(types=("S",), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 32, 5)
+    # DHL grows by exactly 100 from each candle to the next
+    assert nnm.EvaluateModel("m")["noChange"] == {"mae": 100, "direction": None}
+
+
+def test_range_evaluation_scores_error_and_direction():
+    fill("proc_Ord0_Data_1h_s", predictable_candles(target="DHL"))
+    create(neurons=(16,), outputs=("DHL",), rate="0.03")
+    nnm.TrainModel("m", 40, 32, 10)
+    result = nnm.EvaluateModel("m")
+    assert result["linear"]["mae"] == pytest.approx(0, abs=1e-6)
+    assert result["linear"]["direction"] == 100
+    assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
+    assert result["model"]["direction"] > 85
+
+
+def test_evaluation_needs_a_price_or_range_output():
+    fill("proc_Ord0_Data_1h_s", numbered(40, 10))
+    create(outputs=("DV",))
+    nnm.TrainModel("m", 1, 32, 5)
+    with pytest.raises(ValueError, match="DP or DHL"):
+        nnm.EvaluateModel("m")
