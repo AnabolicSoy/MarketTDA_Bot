@@ -38,6 +38,7 @@ class FakeBinance:
     def __init__(self, now):
         self.now = now
         self.urls = []
+        self.sessions = []
         self.missing = set()
         self.fail_interval = None
 
@@ -72,7 +73,11 @@ def binance(monkeypatch):
                                "SET lastUpdateDate='01-12-2025', lastEndTime=0, rawDataCount=0")
     dsh.dataBase.commit()
     fake = FakeBinance(NOW)
-    monkeypatch.setattr(dsh.req, "get", fake.get)
+    def request(session, method, url, params=None, **kwargs):
+        fake.sessions.append(session)
+        return fake.get(url, params=params)
+
+    monkeypatch.setattr(dsh.req.Session, "request", request)
     return fake
 
 
@@ -118,6 +123,13 @@ def test_import_uses_a_single_source(binance, spot, market, host, price):
     assert {row[0] for row in dsh.GetDataArray_SQL_AllCols(f"rawData_1h_{market}")} == {price}
 
 
+def test_import_reuses_one_connection(binance):
+    # A new connection for each page made a 1000 day import take minutes
+    dsh.ImportRawData(50, INTERVALS, True)
+    assert len(binance.sessions) > 5
+    assert len({id(session) for session in binance.sessions}) == 1
+
+
 def test_import_replaces_previous_data(binance):
     dsh.ImportRawData(5, ["1h"], True)
     dsh.ImportRawData(2, ["1h"], True)
@@ -140,6 +152,18 @@ def test_failed_write_keeps_every_table(binance):
     with pytest.raises(sqlite3.Error):
         dsh.StoreRawData({"1d": good, "1h": good + good}, True, replace=True)
     assert open_times("1d") == before
+
+
+def test_failed_write_keeps_old_table_without_open_time(binance):
+    # Rebuilding drops the old table, so that has to be rolled back too
+    dsh.cursor.execute("DROP TABLE rawData_1d_s")
+    dsh.cursor.execute(f"CREATE TABLE rawData_1d_s({OLD_COLUMNS})")
+    dsh.cursor.execute("INSERT INTO rawData_1d_s VALUES (1,1,1,1,1,1,1)")
+    dsh.dataBase.commit()
+    duplicated = [["1", "1", "1", "1", "1", 1, "1", DAY]] * 2
+    with pytest.raises(sqlite3.Error):
+        dsh.StoreRawData({"1d": duplicated}, True, replace=True)
+    assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == [(1, 1, 1, 1, 1, 1, 1)]
 
 
 def test_empty_download_is_an_error_and_keeps_data(binance):

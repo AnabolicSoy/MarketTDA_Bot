@@ -196,6 +196,8 @@ FUTURES_URL = 'https://fapi.binance.com/fapi/v1'
 
 PAGE_LIMIT = 1000
 
+binanceSession = req.Session()  # keeps the connection open, a long import needs over 100 requests
+
 
 def RawTableName(time_interval, spot_true_futures_false):
 
@@ -211,7 +213,7 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
 
     baseUrl = SPOT_URL if spot_true_futures_false else FUTURES_URL
 
-    response = req.get(baseUrl + path, params=params, timeout=30)
+    response = binanceSession.get(baseUrl + path, params=params, timeout=30)
     response.raise_for_status()
 
     return response.json()

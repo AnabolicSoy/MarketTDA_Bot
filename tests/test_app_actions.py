@@ -2,6 +2,8 @@ import os
 
 import pytest
 
+from conftest import make_candles
+
 
 class FakeDropdown:
     def __init__(self, value):
@@ -72,6 +74,18 @@ def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, monkey
     oracle.uih.createUI("clear", "process", "add", *[None] * 6)
     assert commands["Add Raw Data"] == "add"
     assert commands["Clear and Import Raw Data"] == "clear"
+
+
+def test_processing_pairs_1h_and_15m_candles_by_time(oracle):
+    # "Add Raw Data" with one interval selected leaves 1h and 15m with different first and last candles
+    hour = 3_600_000
+    later = [row[:-1] + [row[-1] + 4 * hour] for row in make_candles(59, hour, 2)]  # hours 4 to 62
+    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_1h_s", later)  # the 15m candles cover hours 0 to 59
+    oracle.ProcessAllData()
+    empty = [row[0] is None for row in oracle.dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")]
+    # the first hour has no previous candle, so it is not checked
+    assert empty[1:] == [False] * 55 + [True] * 3
 
 
 def test_process_all_data_fills_every_table(oracle):
