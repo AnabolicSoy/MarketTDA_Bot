@@ -17,39 +17,31 @@ import numpy as np
 
 import matplotlib.pyplot as plt
 
+INTERVALS = ['1d','1h','15m']  # same order as the label arrays in uiHandler
+
+def SelectedDays():
+
+    return int(str(dropdown_Amount.get()).rstrip(" days"))
+
+
 def AddData():
     
-    print("ImportData --- Start")
+    print("Add Data --- Start")
     
-    days = int(str(dropdown_Amount.get()).rstrip(" days"))
     interval = str(dropdown_TimeInterval.get())
 
-    if interval == "all":
-        dsh.ImportRawData(days,'1d',True) 
-        dsh.ImportRawData(days,'1h',True) 
-        dsh.ImportRawData(days,'15m',True) 
-   
-    else:
-        dsh.ImportRawData(days,interval,True) 
+    dsh.UpdateRawData(SelectedDays(), INTERVALS if interval == "all" else [interval], True) 
    
     UpdateUI()
     
-    print("ImportData --- End") #Add Data
+    print("Add Data --- End") #Add Data
 
 
 def ImportAllData():
 
-    dsh.DeleteLibrary_SQL("rawData_1d_s")
-    dsh.DeleteLibrary_SQL("rawData_1h_s")
-    dsh.DeleteLibrary_SQL("rawData_15m_s")
-
     print("Import and Clear Data --- Start")
-    
 
-
-    dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'1d',True) 
-    dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'1h',True) 
-    dsh.ImportRawData(int(str(dropdown_Amount.get()).rstrip(" days")),'15m',True) 
+    dsh.ImportRawData(SelectedDays(), INTERVALS, True) 
     
     UpdateUI()
     
@@ -219,6 +211,7 @@ def ProcessAllData():
     dsh.AddData2DArray_SQL("nestedVertexComputation_1h_15min_s",temp_1h_4)
 
     print(" len R1 " + str(len(R1)))
+
     ##------------------------------------------------1h-15m---------------------------------------------------------##
 
     UpdateUI()
@@ -259,17 +252,13 @@ def PrintMetaData():
 
 def UpdateUI():
     
-    # FOR EACH TIME INTERVAL
+    for x, interval in enumerate(INTERVALS):
 
-    # get raw data total 
-    # get processed data total
-    # compute delta
-    
-    # Display DELTA
+        summary = dsh.GetRawDataSummary(interval, True)
 
-
-    
-    pass
+        lb_lastUpdate[x].configure(text = f" Last Data Update : {summary['lastUpdate'] or '---'} ")
+        lb_rawCount[x].configure(text = f" Raw Data : {summary['rawCount']} candles ({summary['rawDays']:.1f} days) ")
+        lb_processedCount[x].configure(text = f" Processed Data : {summary['processedCount']} candles ({summary['processedDays']:.1f} days) ") # Update UI
 
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 

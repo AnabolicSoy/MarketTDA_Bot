@@ -16,11 +16,16 @@ import os
 
 baseAdress = os.getcwd()
 
+os.makedirs(baseAdress + '/SQLite', exist_ok=True)  # the database is not in git
+
 dataBase = sql.connect(baseAdress + '/SQLite/mainData')
 
 cursor = dataBase.cursor()
 
 xlFileAdr = os.getcwd() + "/ExcelData/excelDataMain.xlsx" 
+
+# openTime (ms, UTC) is the primary key: candles are unique and always read in time order
+RAW_COLUMNS = "open,high,low,close,volume,tradeCount,takerVolume,openTime INTEGER PRIMARY KEY"
 
 ## SQLite -------------------------------------- WPI
 
@@ -34,7 +39,7 @@ def startupSQLiteDataSources():
 
 
          # SPOT
-         cursor_.execute("CREATE TABLE rawData_1d_s(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_1d_s({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_1d_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
@@ -49,7 +54,7 @@ def startupSQLiteDataSources():
          
 
          
-         cursor_.execute("CREATE TABLE rawData_1h_s(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_1h_s({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_1h_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
@@ -66,7 +71,7 @@ def startupSQLiteDataSources():
 
 
 
-         cursor_.execute("CREATE TABLE rawData_15m_s(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_15m_s({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_15m_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
       
@@ -95,21 +100,21 @@ def startupSQLiteDataSources():
              """)
 
          # FUTURES
-         cursor_.execute("CREATE TABLE rawData_1d_f(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_1d_f({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_1d_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
          cursor_.execute("CREATE TABLE proc_Ord0_Data_1d_f(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21)")
 
 
-         cursor_.execute("CREATE TABLE rawData_1h_f(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_1h_f({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_1h_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
          cursor_.execute("CREATE TABLE proc_Ord0_Data_1h_f(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8)")
 
 
-         cursor_.execute("CREATE TABLE rawData_15m_f(open,high,low,close,volume,tradeCount,takerVolume)")
+         cursor_.execute(f"CREATE TABLE rawData_15m_f({RAW_COLUMNS})")
 
          cursor_.execute("CREATE TABLE rawData_15m_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
@@ -159,237 +164,165 @@ def startupSQLiteDataSources():
 
 ## BINANCE API -------------------------------------- WPI
 
+DAY_MS = 24*60*60*1000
 
-def ImportRawData( dataAmount , time_interval , spot_true_futures_false): #,lastEndTime_15m, lastEndTime_1h, lastEndTime_1d):
-            
-        print("getBTC data from API")
+INTERVAL_MS = { '1d' : DAY_MS , '1h' : 60*60*1000 , '15m' : 15*60*1000 }
 
-        if time_interval == "1h":
-           dataAmount *= 24
+SPOT_URL    = 'https://api.binance.com/api/v3'
+FUTURES_URL = 'https://fapi.binance.com/fapi/v1'
 
-        elif time_interval == "15m":
-           dataAmount *= 96
+PAGE_LIMIT = 1000
 
 
-        print("dataAmount " + str(dataAmount))
-        print("time_interval " + str(time_interval))
-        
-        params0 = ""
+def RawTableName(time_interval, spot_true_futures_false):
 
-        if dataAmount > 1000:
-            params0 = {
-                'symbol': 'BTCUSDT',
-                'interval': time_interval,
-                'limit': 1000 # max 1000
-            }
-        
+    return f"rawData_{time_interval}_{'s' if spot_true_futures_false else 'f'}"
 
+
+def MetaTableName(time_interval, spot_true_futures_false):
+
+    return f"rawData_{time_interval}_meta_{'s' if spot_true_futures_false else 'f'}"
+
+
+def GetBinance(path, params, spot_true_futures_false): # single place where the source is chosen
+
+    baseUrl = SPOT_URL if spot_true_futures_false else FUTURES_URL
+
+    response = req.get(baseUrl + path, params=params, timeout=30)
+    response.raise_for_status()
+
+    return response.json()
+
+
+def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false): # candles with startTime <= openTime <= endTime, oldest first
+
+    rows = []
+
+    while startTime <= endTime:
+
+        page = GetBinance('/klines', {
+            'symbol': 'BTCUSDT',
+            'interval': time_interval,
+            'startTime': startTime,
+            'endTime': endTime,
+            'limit': PAGE_LIMIT
+        }, spot_true_futures_false)
+
+        # ( open , high , low , close , volume , trade count , taker volume , open time )
+        rows += [ [ k[1], k[2], k[3], k[4], k[5], k[8], k[9], k[0] ] for k in page ]
+
+        if len(page) < PAGE_LIMIT:
+            break
+
+        startTime = page[-1][0] + 1  # both bounds are inclusive
+
+    print(f"{time_interval} : {len(rows)} candles downloaded")
+
+    return rows
+
+
+def HasOpenTime(tableName): # False for old tables: openTime missing, or added later without being the key
+
+    return any( col[1] == 'openTime' and col[5] == 1 for col in dataBase.execute(f"PRAGMA table_info({tableName})") )
+
+
+def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None): # all intervals are written in one transaction, or none
+
+    if now is None:
+        now = datetime.now().timestamp()*1000
+
+    updateDate = datetime.fromtimestamp(now/1000).strftime("%d-%m-%Y %H:%M")
+
+    with dataBase: # commits, or rolls back on error
+
+        dataBase.execute("BEGIN")
+
+        for time_interval, rows in rowsByInterval.items():
+
+            table = RawTableName(time_interval, spot_true_futures_false)
+
+            if not HasOpenTime(table):  # old rows have no time, they can not be merged
+                dataBase.execute(f"DROP TABLE {table}")
+                dataBase.execute(f"CREATE TABLE {table}({RAW_COLUMNS})")
+
+            elif replace:
+                dataBase.execute(f"DELETE FROM {table}")
+
+            dataBase.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)", rows)
+
+            count, lastOpenTime = dataBase.execute(f"SELECT COUNT(*), MAX(openTime) FROM {table}").fetchone()
+
+            if count == 0:
+                raise RuntimeError(f"Binance returned no {time_interval} candles")
+
+            dataBase.execute(f"UPDATE {MetaTableName(time_interval, spot_true_futures_false)} SET lastUpdateDate = ?, lastEndTime = ?, rawDataCount = ?",
+                             (updateDate, lastOpenTime + INTERVAL_MS[time_interval] - 1, count))  # StoreRawData
+
+
+def GetImportWindow(days, spot_true_futures_false): # server time, so a wrong local clock can not let an open candle in
+
+    now = GetBinance('/time', None, spot_true_futures_false)['serverTime']
+
+    # Start at 00:00 UTC so that every interval begins at the same instant
+    return (now//DAY_MS - days)*DAY_MS , now
+
+
+def ImportRawData(days, time_intervals, spot_true_futures_false): # replaces the stored candles, only after every download succeeded
+
+    startTime, now = GetImportWindow(days, spot_true_futures_false)
+
+    rowsByInterval = {}
+
+    for time_interval in time_intervals:
+
+        # A candle is closed when openTime + interval <= now
+        rowsByInterval[time_interval] = FetchCandles(time_interval, startTime, now - INTERVAL_MS[time_interval], spot_true_futures_false)
+
+    StoreRawData(rowsByInterval, spot_true_futures_false, True, now)  # ImportRawData
+
+
+def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the candles missing before and after the stored ones
+
+    startTime, now = GetImportWindow(days, spot_true_futures_false)
+
+    rowsByInterval = {}
+
+    for time_interval in time_intervals:
+
+        table = RawTableName(time_interval, spot_true_futures_false)
+        endTime = now - INTERVAL_MS[time_interval]
+        first, last = None, None
+
+        if HasOpenTime(table):
+            first, last = dataBase.execute(f"SELECT MIN(openTime), MAX(openTime) FROM {table}").fetchone()
+
+        if first is None:
+            rows = FetchCandles(time_interval, startTime, endTime, spot_true_futures_false)
         else:
-            params0 = {
-                'symbol': 'BTCUSDT',
-                'interval': time_interval,
-                'limit': dataAmount  # max 1000
-            }
+            rows  = FetchCandles(time_interval, startTime, first - 1, spot_true_futures_false)
+            rows += FetchCandles(time_interval, last + 1, endTime, spot_true_futures_false)
 
-        url_futures = 'https://fapi.binance.com/fapi/v1/klines'
-        url_spot = 'https://fapi.binance.com/fapi/v1/klines'
-        url_select = ''
+        rowsByInterval[time_interval] = rows
 
-        if spot_true_futures_false == True:
-            url_select = url_spot
-        else:
-            url_select = url_futures
-
-        response = req.get(url_select, params=params0)
-
-        main_DataArray = json.loads(response.content)
-
-        lastEndTime = main_DataArray[0][0]
-
-        print("----------------------------------")
-        print("batch size = " + str(len(main_DataArray)))
-        print("Last End Time " + str(lastEndTime) )       
-        print("cycle 0")
-
-        cycleCounts = (dataAmount - len(main_DataArray))/1000
-        
-        lastAmount = 0
-
-        if cycleCounts < 1:
-            lastAmount = dataAmount - len(main_DataArray)
-            cycleCounts = 0
-        else:
-            cycleCounts = float.__floor__(cycleCounts)
-            lastAmount = dataAmount - 1000*(cycleCounts+1) 
-
-      
-        print ( "lastAmount " + str(lastAmount ) )
-        print ( "cycleCounts " + str(cycleCounts) )
+    StoreRawData(rowsByInterval, spot_true_futures_false, False, now)  # UpdateRawData
 
 
+def GetRawDataSummary(time_interval, spot_true_futures_false):
 
-        for x in range(cycleCounts):
-            print("----------------------------------")
+    suffix = 's' if spot_true_futures_false else 'f'
+    candlesPerDay = DAY_MS // INTERVAL_MS[time_interval]
 
-            params1 = {
-                'symbol': 'BTCUSDT',
-                'interval': time_interval,
-                'limit': 1000,
-                'endTime' : lastEndTime
-            }
+    lastUpdate, lastEndTime = dataBase.execute(f"SELECT lastUpdateDate, lastEndTime FROM {MetaTableName(time_interval, spot_true_futures_false)}").fetchone()
+    rawCount = dataBase.execute(f"SELECT COUNT(*) FROM {RawTableName(time_interval, spot_true_futures_false)}").fetchone()[0]
+    processedCount = dataBase.execute(f"SELECT COUNT(*) FROM proc_Ord0_Data_{time_interval}_{suffix}").fetchone()[0]
 
-            response = req.get('https://api.binance.com/api/v3/klines', params=params1)
-            sub_DataArray= json.loads(response.content)     
-            
-            lastEndTime = sub_DataArray[0][0]
-
-            main_DataArray = sub_DataArray + main_DataArray
-            print("----------------------------------")
-            print("batch size = " + str(len(sub_DataArray)))
-            print("Last End Time " + str(lastEndTime) )
-            print("cycle " + str(x))
-
-        
-
-        if lastAmount > 0:
-            print ("---------------- Last Cycle  ------------------")
-            params1 = {
-                'symbol': 'BTCUSDT',
-                'interval': time_interval,
-                'limit': lastAmount,
-                'endTime' : lastEndTime
-            }
-
-            response = req.get('https://api.binance.com/api/v3/klines', params=params1)
-            sub_DataArray= json.loads(response.content)     
-            
-            lastEndTime = sub_DataArray[0][0]
-
-            main_DataArray = sub_DataArray + main_DataArray
-            print("----------------------------------")
-            print("batch size = " + str(len(sub_DataArray)))
-            print("Last End Time " + str(lastEndTime) )
-            
-        tempArray = []
-
-        for x in range( main_DataArray.__len__()): 
-
-             tempArray.append( [ main_DataArray[x][1],main_DataArray[x][2],main_DataArray[x][3], main_DataArray[x][4], main_DataArray[x][5], main_DataArray[x][8], main_DataArray[x][9] ] ) 
-                     # ( open , high , low , close , volume , trade count , taker volume )
-
-
-        if spot_true_futures_false:
-
-            if time_interval == "1d":
-                AddData2DArray_SQL("rawData_1d_s",tempArray)
-
-            elif time_interval == "1h":
-                AddData2DArray_SQL("rawData_1h_s",tempArray)
-
-            elif time_interval == "15m":
-                AddData2DArray_SQL("rawData_15m_s",tempArray)
-        
-            else:
-                print("------- ERROR IN INPUT FORMAT----------")
-        else:
-            if time_interval == "1d":
-                AddData2DArray_SQL("rawData_1d_f",tempArray)
-
-            elif time_interval == "1h":
-                AddData2DArray_SQL("rawData_1h_f",tempArray)
-
-            elif time_interval == "15m":
-                AddData2DArray_SQL("rawData_15m_f",tempArray)
-        
-            else:
-                print("------- ERROR IN INPUT FORMAT----------")
-        
-        print("----------------------------------")
-        
-        print()  # ImportRawData
-
-
-def UpdateRawData( lastEndTime_15m,lastEndTime_1h,lastEndTime_1d ):
-        
-        interval = '1h'
-
-        for x in range(3):
-            
-            if x == 0:
-                interval = '1d'
-            elif x == 1:
-                interval = '1h'
-            elif x == 2:
-                interval = '15m'
-
-            print("getBTC data from API")
-        
-            params0 = {
-                'symbol': 'BTCUSDT',
-                'interval': interval,
-                'limit': 1000  # max 1000
-            }
-
-            response = req.get('https://api.binance.com/api/v3/klines', params=params0)
-
-            main_DataArray = json.loads(response.content)
-
-            lastEndTime = main_DataArray[0][0]
-
-            print("----------------------------------")
-            print("batch size = " + str(len(main_DataArray)))
-            print("Last End Time " + str(lastEndTime) )       
-            print("cycle 0")
-
-            lastBatchLength = len(main_DataArray )
-
-            cycleCount = 0
-
-            while len(main_DataArray ) != 0 : 
-
-
-                params1 = {
-                    'symbol': 'BTCUSDT',
-                    'interval': interval,
-                    'limit': 1000,
-                    'endTime' : lastEndTime
-                }
-
-                response = req.get('https://api.binance.com/api/v3/klines', params=params1)
-
-                sub_DataArray= json.loads(response.content)     
-            
-                lastEndTime = sub_DataArray[0][0]
-
-                main_DataArray = sub_DataArray + main_DataArray
-
-                lastBatchLength = len(sub_DataArray)
-
-                cycleCount += 1
-
-                print("----------------------------------")
-                print("batch size = " + str(len(sub_DataArray)))
-                print("Last End Time " + str(lastEndTime) )
-                print("cycle " + str(cycleCount))
-
-            print("----------------------------------")
-
-            tempArray = []
-
-            for x in range( main_DataArray.__len__()): 
-
-                 tempArray.append( [ main_DataArray[x][1],main_DataArray[x][2],main_DataArray[x][3], main_DataArray[x][4], main_DataArray[x][5], main_DataArray[x][8], main_DataArray[x][9] ] ) 
-                         # ( open , high , low , close , volume , trade count , taker volume )
-
-            if x == 0:
-                AddData2DArray_SQL("rawData_1d_s",tempArray)
-            elif x == 1:
-                AddData2DArray_SQL("rawData_1h_s",tempArray)
-            elif x == 2:
-                AddData2DArray_SQL("rawData_15m_s",tempArray)
-
-            if x > 2:
-                break  # UpdateRawData
+    return {
+        'lastUpdate'     : lastUpdate if lastEndTime else None,  # new databases start with a placeholder date
+        'rawCount'       : rawCount,
+        'rawDays'        : rawCount/candlesPerDay,
+        'processedCount' : processedCount,
+        'processedDays'  : processedCount/candlesPerDay
+    }  # GetRawDataSummary
 
 
 ## CoinGekoAPI ------------------------  WIP

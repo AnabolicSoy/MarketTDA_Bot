@@ -15,22 +15,63 @@ def test_importing_app_does_not_create_a_model(oracle):
     assert os.listdir("NN") == []
 
 
-@pytest.mark.parametrize("interval, expected", [
-    ("all", [(50, "1d", True), (50, "1h", True), (50, "15m", True)]),
-    ("1h", [(50, "1h", True)]),
-])
-def test_add_data_requests_selected_intervals(oracle, monkeypatch, interval, expected):
+def record_calls(monkeypatch, oracle, function, amount, interval="all"):
     calls = []
 
-    # Same signature as the real function, so a missing argument still fails
-    def fake_import(dataAmount, time_interval, spot_true_futures_false):
-        calls.append((dataAmount, time_interval, spot_true_futures_false))
+    # Same signature as the real functions, so a missing argument still fails
+    def fake(days, intervals, spot_true_futures_false):
+        calls.append((days, intervals, spot_true_futures_false))
 
-    monkeypatch.setattr(oracle.dsh, "ImportRawData", fake_import)
+    monkeypatch.setattr(oracle.dsh, function, fake)
     monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown(interval), raising=False)
-    monkeypatch.setattr(oracle, "dropdown_Amount", FakeDropdown("50 days"), raising=False)
+    monkeypatch.setattr(oracle, "dropdown_Amount", FakeDropdown(amount), raising=False)
+    return calls
+
+
+@pytest.mark.parametrize("interval, expected", [
+    ("all", ["1d", "1h", "15m"]),
+    ("1h", ["1h"]),
+])
+def test_add_data_updates_selected_intervals(oracle, monkeypatch, interval, expected):
+    calls = record_calls(monkeypatch, oracle, "UpdateRawData", "50 days", interval)
     oracle.AddData()
-    assert calls == expected
+    assert calls == [(50, expected, True)]
+
+
+def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
+    calls = record_calls(monkeypatch, oracle, "ImportRawData", "1000 days")
+    oracle.ImportAllData()
+    assert calls == [(1000, ["1d", "1h", "15m"], True)]
+    assert len(oracle.dsh.GetDataArray_SQL_AllCols("rawData_1d_s")) == 60
+
+
+def test_update_ui_shows_each_interval(oracle):
+    oracle.dsh.dataBase.execute("UPDATE rawData_1h_meta_s SET lastUpdateDate='20-12-2026 10:20', lastEndTime=1")
+    oracle.UpdateUI()
+    assert oracle.lb_lastUpdate[1].text == " Last Data Update : 20-12-2026 10:20 "
+    assert [label.text for label in oracle.lb_rawCount] == [
+        " Raw Data : 60 candles (60.0 days) ",
+        " Raw Data : 60 candles (2.5 days) ",
+        " Raw Data : 240 candles (2.5 days) ",
+    ]
+    assert oracle.lb_processedCount[2].text == " Processed Data : 0 candles (0.0 days) "
+
+
+def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, monkeypatch):
+    commands = {}
+
+    class FakeWidget:
+        def __init__(self, *args, text=None, command=None, **kwargs):
+            commands[text] = command
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    for widget in ("CTk", "CTkButton", "CTkLabel", "CTkFrame", "CTkComboBox"):
+        monkeypatch.setattr(oracle.uih.ctk, widget, FakeWidget)
+    oracle.uih.createUI("clear", "process", "add", *[None] * 6)
+    assert commands["Add Raw Data"] == "add"
+    assert commands["Clear and Import Raw Data"] == "clear"
 
 
 def test_process_all_data_fills_every_table(oracle):

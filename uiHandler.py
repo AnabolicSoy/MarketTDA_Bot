@@ -32,7 +32,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     btn_ProcessRawData= ctk.CTkButton(root,text = "Clear and Process Raw Data",command = _processRawData, width = 170, height = 32)
     btn_ProcessRawData.place(relx = 0.05, rely = 0.1)
 
-    btn_AddImportData = ctk.CTkButton(root,text = "Add Raw Data",command = _importRawDataFnc, width = 170, height = 32)
+    btn_AddImportData = ctk.CTkButton(root,text = "Add Raw Data",command = _addRawData, width = 170, height = 32)
     btn_AddImportData.place(relx = 0.05, rely = 0.15)
 
 
