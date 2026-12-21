@@ -10,6 +10,8 @@ import NeuralNetModule as nnm
 
 import os
 
+from datetime import datetime
+
 import sqlite3 as sql
 import openpyxl as opx
 
@@ -94,6 +96,23 @@ def ProcessNestedVertex():
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
 
 
+def ProcessTopology():
+
+    for period,(interval,candleMs,periodMs) in tpm.PERIODS.items():
+
+        # the indicators that both intervals have
+        indicators = dsh.GetDataArray_SQL(f"proc_Ord0_Data_{interval}_s","DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC")
+
+        rows = tpm.computePeriodDistances(OpenTimes(interval),indicators,candleMs,periodMs)
+
+        dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
+
+        if len(rows) > 0:
+            dsh.AddData2DArray_SQL(f"persistenceDistance_{period}",rows)
+
+        dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),len(rows))
+
+
 def ProcessAllData():
 
     print("ProcessAllData --- Start")
@@ -102,6 +121,8 @@ def ProcessAllData():
         ProcessInterval(interval)
 
     ProcessNestedVertex()
+
+    ProcessTopology()
 
     UpdateUI()
 
