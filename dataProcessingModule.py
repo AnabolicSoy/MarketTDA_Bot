@@ -92,13 +92,9 @@ def tradeCountAnomalyDetector(rawData):
     print("tradeCountAnomalyDetector")
     print(len(rawData))
 
-    tradeCountDelta_Array = []
-    volumeDelta_Array = []
-
-    for x in range(len(rawData)-1):
-
-        volumeDelta_Array.append(      (safeDivide(float(rawData[x][4]),float(rawData[x+1][4]))*100)-100   )
-        tradeCountDelta_Array.append(  (safeDivide(float(rawData[x][5]),float(rawData[x+1][5]))*100)-100   )
+    # change of each candle relative to the previous one, the first candle has none
+    volumeDelta_Array     = [ (ratio*100)-100 for ratio in ratioToPrevious([ float(row[4]) for row in rawData ]) ]
+    tradeCountDelta_Array = [ (ratio*100)-100 for ratio in ratioToPrevious([ float(row[5]) for row in rawData ]) ]
 
     validTradeCount = [ d for d in tradeCountDelta_Array if not np.isnan(d) ]
     validVolume     = [ d for d in volumeDelta_Array if not np.isnan(d) ]
@@ -108,12 +104,12 @@ def tradeCountAnomalyDetector(rawData):
 
     anomalyArray = []
 
-    for x in range(len(rawData)-1):
+    for x in range(len(rawData)):
 
         a = abs(volumeDelta_Array[x])
         b = abs(tradeCountDelta_Array[x])
 
-        # change relative to a candle without trades
+        # first candle, or change relative to a candle without trades
         if np.isnan(a) or np.isnan(b):
             anomalyArray.append( np.nan )
             continue
