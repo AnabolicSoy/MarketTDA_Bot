@@ -29,6 +29,25 @@ RAW_COLUMNS = "open,high,low,close,volume,tradeCount,takerVolume,openTime INTEGE
 
 ## SQLite -------------------------------------- WPI
 
+# periodStart / periodEnd : UTC ms, the row can only be used from periodEnd onwards
+PERSISTENCE_COLUMNS = ("periodStart,periodEnd,"
+    "aproxBottleneckDistance_H0,wassersteinDistance_1_H0,wassersteinDistance_2_H0,"
+    "aproxBottleneckDistance_H1,wassersteinDistance_1_H1,wassersteinDistance_2_H1")
+
+# databases created before the topology was connected have these tables without times and with one homology dimension
+
+def UpgradePersistenceTables(cursor_):
+
+    for period in ('1d','1w'):
+
+        table = f"persistenceDistance_{period}"
+
+        if "periodStart" not in [ x[1] for x in cursor_.execute(f"PRAGMA table_info({table})").fetchall() ]:
+            # nothing ever wrote to the old table
+            cursor_.execute(f"DROP TABLE {table}")
+            cursor_.execute(f"CREATE TABLE {table}({PERSISTENCE_COLUMNS})")  # UpgradePersistenceTables
+
+
 def startupSQLiteDataSources():
 
     dataBase = sql.connect(baseAdress + '/SQLite/mainData')
@@ -137,11 +156,11 @@ def startupSQLiteDataSources():
 
          cursor_.execute("CREATE TABLE meta_PDD_1d(lastUpdateDate,dataCount)")
 
-         cursor_.execute("CREATE TABLE persistenceDistance_1d(aproxBottleneckDistance,wassersteinDistance_1,wassersteinDistance_2)")
+         cursor_.execute(f"CREATE TABLE persistenceDistance_1d({PERSISTENCE_COLUMNS})")
 
          cursor_.execute("CREATE TABLE meta_PDD_1w(lastUpdateDate,dataCount)")
 
-         cursor_.execute("CREATE TABLE persistenceDistance_1w(aproxBottleneckDistance,wassersteinDistance_1,wassersteinDistance_2)")
+         cursor_.execute(f"CREATE TABLE persistenceDistance_1w({PERSISTENCE_COLUMNS})")
 
          
          cursor_.execute("""
@@ -157,6 +176,10 @@ def startupSQLiteDataSources():
 
          print("Creating SQL tables")
     else:
+         UpgradePersistenceTables(cursor_)
+
+         dataBase.commit()
+
          print("SQL main tables already exist")  # startupSQLiteDataSources
 
 
@@ -401,6 +424,13 @@ def GetDataArray_SQL_AllCols(libraryName):
     #print (" GetData --- end")
 
     return res  # GetDataArray_SQL_AllCols
+
+
+def SetPersistenceMeta_SQL(period,lastUpdateDate,dataCount):
+
+    cursor.execute(f"UPDATE meta_PDD_{period} SET lastUpdateDate = ?, dataCount = ?",(lastUpdateDate,dataCount))
+
+    dataBase.commit()  # SetPersistenceMeta_SQL
 
 
 def DeleteLibrary_SQL(libraryName):

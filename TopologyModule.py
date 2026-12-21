@@ -22,26 +22,110 @@ def computePersistenceDistance( persistenceDiagram_1, persistenceDiagram_2 ):
 
     wassersteinDistance_2 = wasserstein_distance( pd1,pd2,order=2., internal_p=2.)
 
-    aproxBottleneckDistance = gd.bottleneck_distance( pd1,pd2, 0.1) 
+    # no error argument: indicators are normalized, so an additive error of 0.1 would be too coarse
+    aproxBottleneckDistance = gd.bottleneck_distance( pd1,pd2 )
 
     return wassersteinDistance_1 , wassersteinDistance_2 , aproxBottleneckDistance    
 
-def computePersistence(pointCloud,epsilon):
+# returns the H0 and H1 diagrams, each an Nx2 array of [birth,death] with finite values only
+# epsilon : max edge length, None picks the smallest value that still gives the full persistence
+
+def computePersistence(pointCloud,epsilon = None):
+
+    pointCloud = np.asarray(pointCloud,dtype = float)
+
+    if epsilon is None:
+        # past the enclosing radius one point is linked to all others, so no feature can be left alive
+        distances = np.linalg.norm( pointCloud[:,None] - pointCloud[None] , axis = 2 )
+        epsilon = distances.max(axis = 1).min() * (1 + 1e-9)
 
     ripsComplex = gd.RipsComplex( points = pointCloud , max_edge_length = epsilon)
 
-    simplexTree = ripsComplex.create_simplex_tree( max_dimension = 3 )
+    simplexTree = ripsComplex.create_simplex_tree( max_dimension = 1 )
 
-    simplexTree.compute_persistence()
-  
-    data = simplexTree.persistence()
-    
-    retval = []
+    # removes the edges that do not change the persistence, the result is the same with far fewer triangles
+    simplexTree.collapse_edges()
 
-    for x in data:
-        retval.append([ x[1][0],x[1][1] ])
+    # triangles are enough to close every loop of H1
+    simplexTree.expansion(2)
 
-    return retval
+    # without the flag the highest dimension is skipped, which would be H1 if no triangle is left
+    simplexTree.compute_persistence( persistence_dim_max = True )
+
+    diagrams = []
+
+    for dimension in (0,1):
+
+        diagram = np.array(simplexTree.persistence_intervals_in_dimension(dimension)).reshape(-1,2)
+
+        if dimension == 0:
+            # one component never dies, in every cloud: it carries no information
+            diagram = np.delete( diagram , np.argmax(diagram[:,1]) , axis = 0 )
+
+        # still alive at epsilon: the death is only known to be at or after it
+        diagram[np.isinf(diagram[:,1]),1] = epsilon
+
+        diagrams.append(diagram)
+
+    return diagrams[0],diagrams[1]
+
+
+DAY_MS = 24 * 60 * 60 * 1000
+
+# topology period : ( candle interval , candle length , period length ) , 96 and 168 candles per period
+PERIODS = { '1d' : ( '15m' , DAY_MS // 96 , DAY_MS ) , '1w' : ( '1h' , DAY_MS // 24 , 7 * DAY_MS ) }
+
+# start of the period that contains this time, UTC ms. Weeks start on monday, 1970-01-01 was a thursday
+
+def periodStart(time,periodMs):
+
+    return time - (time - 4 * DAY_MS) % periodMs
+
+
+# distance between the diagrams of each period and the one right before it
+# openTimes  : open time of each candle, UTC ms
+# indicators : one row per candle, each candle is one point of the cloud
+# returns rows of [periodStart,periodEnd, B_H0,W1_H0,W2_H0, B_H1,W1_H1,W2_H1]
+# a period with missing candles or invalid values has no diagram, so the rows that need it are left out
+
+def computePeriodDistances(openTimes,indicators,candleMs,periodMs):
+
+    indicators = np.asarray(indicators,dtype = float)
+
+    candles = {}
+
+    for row,time in enumerate(openTimes):
+        candles.setdefault( periodStart(int(time),periodMs) , [] ).append(row)
+
+    clouds = { start : indicators[rows] for start,rows in candles.items()
+               if len(rows) == periodMs // candleMs and np.isfinite(indicators[rows]).all() }
+
+    output = []
+
+    for start in clouds:
+
+        if start - periodMs not in clouds:
+            continue
+
+        # both clouds share one scale: the volume does not dominate, a calmer or wilder period
+        # still shows as a difference, and nothing after the period is used
+        previous,current = clouds[start - periodMs],clouds[start]
+        both = np.vstack([previous,current])
+        std = both.std(axis = 0)
+        std[std == 0] = 1
+
+        previousDiagrams = computePersistence( previous / std )
+        currentDiagrams = computePersistence( current / std )
+
+        row = [ start , start + periodMs ]
+
+        for dimension in (0,1):
+            W1,W2,B = computePersistenceDistance( previousDiagrams[dimension] , currentDiagrams[dimension] )
+            row += [ float(B) , float(W1) , float(W2) ]
+
+        output.append(row)
+
+    return output
 
 
 

@@ -4,6 +4,7 @@ from tensorflow import keras
 from keras import layers
 import numpy as np
 import dataSourceHandler as dsh
+import TopologyModule as tpm
 import os 
 from keras import optimizers
 from sklearn.linear_model import LinearRegression
@@ -50,6 +51,35 @@ trainShare      = 0.70
 validationShare = 0.15   ## the remaining 15% is the test part
 
 
+topologyColumns = {
+    'B'  : 'aproxBottleneckDistance',
+    'W1' : 'wassersteinDistance_1',
+    'W2' : 'wassersteinDistance_2',
+}
+
+
+# distances of the newest day and week already closed when each candle closes, which is when the next one is predicted
+# columns : day H0 , day H1 , week H0 , week H1 , NaN if that period has no distance
+
+def LoadTopologyTable(modelTimeInterval,dataType):
+
+    column = topologyColumns[dataType]
+
+    closeTimes = [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ]
+
+    table = []
+
+    for period,(_,_,periodMs) in tpm.PERIODS.items():
+
+        rows = dsh.GetDataArray_SQL('persistenceDistance_'+period , f'periodEnd,{column}_H0,{column}_H1')
+
+        distances = { periodEnd : (H0,H1) for periodEnd,H0,H1 in rows }
+
+        table.append( [ distances.get( tpm.periodStart(x,periodMs) , (np.nan,np.nan) ) for x in closeTimes ] )
+
+    return np.hstack(table)
+
+
 # one row per candle, oldest first, with the columns of every selected table side by side
 
 def LoadInputTable(modelTimeInterval,dataType_Array):
@@ -57,6 +87,10 @@ def LoadInputTable(modelTimeInterval,dataType_Array):
     dataSet = []
 
     for x in dataType_Array:
+
+        if x in topologyColumns:
+            dataSet.append( LoadTopologyTable(modelTimeInterval,x) )
+            continue
 
         if x == 'N' and modelTimeInterval == '1h':
             tableName = 'nestedVertexComputation_1h_15min_s'

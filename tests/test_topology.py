@@ -1,0 +1,139 @@
+import numpy as np
+import pytest
+
+import TopologyModule as tpm
+
+MIN15 = 15 * 60 * 1000
+HOUR = 60 * 60 * 1000
+DAY = 24 * HOUR
+WEEK = 7 * DAY
+MONDAY = 1767571200000  # 2026-01-05 00:00 UTC
+
+
+def circle(count=60, radius=1.0):
+    angles = np.linspace(0, 2 * np.pi, count, endpoint=False)
+    return radius * np.column_stack([np.cos(angles), np.sin(angles)])
+
+
+def sphere(count=150):
+    # Fibonacci lattice: evenly spread and deterministic
+    index = np.arange(count) + 0.5
+    polar = np.arccos(1 - 2 * index / count)
+    azimuth = np.pi * (1 + 5 ** 0.5) * index
+    return np.column_stack([np.cos(azimuth) * np.sin(polar),
+                            np.sin(azimuth) * np.sin(polar), np.cos(polar)])
+
+
+def torus(side=13):
+    # Flat torus in R^4: both loops have the same size
+    angles = np.linspace(0, 2 * np.pi, side, endpoint=False)
+    a, b = (grid.ravel() for grid in np.meshgrid(angles, angles))
+    return np.column_stack([np.cos(a), np.sin(a), np.cos(b), np.sin(b)])
+
+
+def lifetimes(diagram):
+    return np.sort(diagram[:, 1] - diagram[:, 0])[::-1]
+
+
+@pytest.mark.parametrize("shape, loops", [(circle, 1), (sphere, 0), (torus, 2)])
+def test_known_shapes_have_expected_loops(shape, loops):
+    cloud = shape()
+    h0, h1 = tpm.computePersistence(cloud)
+    assert np.sum(lifetimes(h1) > 0.5) == loops
+    assert len(h0) == len(cloud) - 1  # the component that never dies is dropped
+    assert np.all(h0[:, 1] < 0.6)     # one connected piece
+
+
+def test_two_clusters_leave_one_long_gap_in_h0():
+    cloud = np.vstack([circle(20, 0.1), circle(20, 0.1) + 10])
+    h0, _ = tpm.computePersistence(cloud)
+    assert np.sum(lifetimes(h0) > 5) == 1
+
+
+def test_default_threshold_matches_full_complex():
+    cloud = np.random.default_rng(0).normal(size=(40, 3))
+    for auto, full in zip(tpm.computePersistence(cloud), tpm.computePersistence(cloud, 100.0)):
+        assert np.sort(auto, axis=0) == pytest.approx(np.sort(full, axis=0))
+
+
+def test_deaths_beyond_epsilon_are_capped():
+    h0, h1 = tpm.computePersistence(circle(), 0.5)
+    assert h1[:, 1].tolist() == [0.5]
+    two_pieces, _ = tpm.computePersistence(np.array([[0.0], [0.1], [10.0]]), 1.0)
+    assert sorted(two_pieces[:, 1]) == pytest.approx([0.1, 1.0])
+
+
+def test_distance_between_known_diagrams():
+    a, b = np.array([[0.0, 4.0]]), np.array([[0.0, 5.0]])
+    w1, w2, bottleneck = tpm.computePersistenceDistance(a, b)
+    assert (w1, w2, bottleneck) == pytest.approx((1, 1, 1))
+    assert tpm.computePersistenceDistance(a, a) == pytest.approx((0, 0, 0))
+
+
+def test_distance_to_empty_diagram_is_finite():
+    w1, w2, bottleneck = tpm.computePersistenceDistance(np.array([[0.0, 2.0]]), np.empty((0, 2)))
+    assert bottleneck == pytest.approx(1)
+    assert (w1, w2) == pytest.approx((2 ** 0.5, 2 ** 0.5))
+
+
+def indicators(count, seed=0):
+    return np.random.default_rng(seed).normal(100, 1, size=(count, 4))
+
+
+def test_day_rows_carry_period_times():
+    times = MONDAY + MIN15 * np.arange(96 * 3)
+    rows = tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)
+    assert [row[:2] for row in rows] == [[MONDAY + DAY, MONDAY + 2 * DAY],
+                                         [MONDAY + 2 * DAY, MONDAY + 3 * DAY]]
+    assert np.all(np.isfinite(rows)) and np.all(np.array(rows)[:, 2:5] > 0)
+
+
+def test_weeks_start_on_monday():
+    times = MONDAY - 30 * HOUR + HOUR * np.arange(30 + 168 * 2)
+    rows = tpm.computePeriodDistances(times, indicators(len(times)), HOUR, WEEK)
+    assert [row[:2] for row in rows] == [[MONDAY + WEEK, MONDAY + 2 * WEEK]]
+
+
+def test_unfinished_period_is_skipped():
+    times = MONDAY + MIN15 * np.arange(96 * 2 - 1)
+    assert tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY) == []
+
+
+def test_missing_candle_removes_rows_that_need_that_period():
+    times = np.delete(MONDAY + MIN15 * np.arange(96 * 4), 96 + 10)
+    rows = tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)
+    assert [row[0] for row in rows] == [MONDAY + 3 * DAY]
+
+
+@pytest.mark.parametrize("bad", [np.inf, np.nan])
+def test_invalid_indicator_removes_rows_that_need_that_period(bad):
+    times = MONDAY + MIN15 * np.arange(96 * 4)
+    data = indicators(len(times))
+    data[96 + 10, 2] = bad
+    rows = tpm.computePeriodDistances(times, data, MIN15, DAY)
+    assert [row[0] for row in rows] == [MONDAY + 3 * DAY]
+
+
+def test_later_candles_do_not_change_earlier_rows():
+    times = MONDAY + MIN15 * np.arange(96 * 4)
+    data = indicators(len(times))
+    data[96 * 3:] *= 50
+    short = tpm.computePeriodDistances(times[:96 * 3], data[:96 * 3], MIN15, DAY)
+    assert tpm.computePeriodDistances(times, data, MIN15, DAY)[:2] == short
+
+
+def test_indicator_units_do_not_change_distances():
+    times = MONDAY + MIN15 * np.arange(96 * 2)
+    data = indicators(len(times))
+    base = tpm.computePeriodDistances(times, data, MIN15, DAY)
+    scaled = tpm.computePeriodDistances(times, data * [1, 1, 1, 1e6], MIN15, DAY)
+    assert scaled[0] == pytest.approx(base[0])
+
+
+def test_distance_is_zero_only_if_the_period_repeats():
+    times = MONDAY + MIN15 * np.arange(96 * 3)
+    day = indicators(96)
+    wilder = 100 + 3 * (day - 100)
+    same, larger = tpm.computePeriodDistances(times, np.vstack([day, day, wilder]), MIN15, DAY)
+    assert same[2:] == pytest.approx([0] * 6)
+    assert min(larger[2:]) > 0.05
