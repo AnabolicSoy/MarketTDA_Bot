@@ -87,6 +87,23 @@ def EuclidianDistance(array1,array2):
         sumv += (var * var)
     return np.sqrt(sumv) # Euclidian Distance
 
+def expandingStandardDeviation(values): # standard deviation of the values up to each position, NaN while fewer than two
+
+    output = []
+    count,mean,squares = 0,0.0,0.0
+
+    for value in values:
+
+        if not np.isnan(value):
+            count += 1
+            difference = value - mean
+            mean += difference / count
+            squares += difference * (value - mean)
+
+        output.append( np.sqrt(squares / count) if count >= 2 else np.nan )
+
+    return output # expanding standard deviation (same as computeStandardDeviation on the values so far)
+
 def tradeCountAnomalyDetector(rawData):
 
     print("tradeCountAnomalyDetector")
@@ -96,11 +113,9 @@ def tradeCountAnomalyDetector(rawData):
     volumeDelta_Array     = [ (ratio*100)-100 for ratio in ratioToPrevious([ float(row[4]) for row in rawData ]) ]
     tradeCountDelta_Array = [ (ratio*100)-100 for ratio in ratioToPrevious([ float(row[5]) for row in rawData ]) ]
 
-    validTradeCount = [ d for d in tradeCountDelta_Array if not np.isnan(d) ]
-    validVolume     = [ d for d in volumeDelta_Array if not np.isnan(d) ]
-
-    tradeCount_STD = computeStandardDeviation(validTradeCount) if validTradeCount else np.nan
-    volume_STD     = computeStandardDeviation(validVolume) if validVolume else np.nan
+    # the threshold of each candle only knows the changes up to that candle
+    volume_STD     = expandingStandardDeviation(volumeDelta_Array)
+    tradeCount_STD = expandingStandardDeviation(tradeCountDelta_Array)
 
     anomalyArray = []
 
@@ -109,13 +124,13 @@ def tradeCountAnomalyDetector(rawData):
         a = abs(volumeDelta_Array[x])
         b = abs(tradeCountDelta_Array[x])
 
-        # first candle, or change relative to a candle without trades
-        if np.isnan(a) or np.isnan(b):
+        # first candle, change relative to a candle without trades, or fewer than two changes to measure
+        if np.isnan(a) or np.isnan(b) or np.isnan(volume_STD[x]) or np.isnan(tradeCount_STD[x]):
             anomalyArray.append( np.nan )
             continue
 
-        volAbvStd_bool =  a > volume_STD 
-        tcAbvStd_bool = b > tradeCount_STD
+        volAbvStd_bool =  a > volume_STD[x]
+        tcAbvStd_bool = b > tradeCount_STD[x]
 
         # direction match ?
         if (volumeDelta_Array[x] > 0 and tradeCountDelta_Array[x] > 0) or (volumeDelta_Array[x] < 0 and tradeCountDelta_Array[x] < 0):

@@ -114,13 +114,20 @@ def test_second_order_delta_with_too_few_candles(count):
 
 def test_anomaly_detector_compares_each_candle_with_the_previous_one():
     rows = anomaly_rows([100, 100, 100, 100, 200], [100, 100, 50, 100, 101])
-    assert dpm.tradeCountAnomalyDetector(rows) == pytest.approx([np.nan, 1, 1, 2, 1], nan_ok=True)
+    # the first two candles have fewer than two changes to measure a deviation
+    assert dpm.tradeCountAnomalyDetector(rows) == pytest.approx([np.nan, np.nan, 2, 2, 1], nan_ok=True)
+
+
+def test_anomaly_detector_does_not_use_later_candles():
+    rows = make_candles(60, HOUR)
+    np.testing.assert_array_equal(dpm.tradeCountAnomalyDetector(rows)[:30], dpm.tradeCountAnomalyDetector(rows[:30]))
 
 
 def test_anomaly_detector_with_a_candle_without_trades():
     result = dpm.tradeCountAnomalyDetector(anomaly_rows([200, 100, 0, 100, 100], [101, 100, 0, 100, 100]))
-    assert np.isnan([result[0], result[3]]).all()  # no previous candle, previous candle without trades
-    assert all(result[i] in (0, 1, 2, 3) for i in (1, 2, 4))
+    # no previous candle, one change only, previous candle without trades
+    assert np.isnan([result[0], result[1], result[3]]).all()
+    assert all(result[i] in (0, 1, 2, 3) for i in (2, 4))
     assert np.isnan(dpm.tradeCountAnomalyDetector(anomaly_rows([0, 0], [0, 0]))).all()
 
 
