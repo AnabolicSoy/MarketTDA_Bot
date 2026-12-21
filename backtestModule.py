@@ -1,7 +1,8 @@
-"""Checks whether the neural network predictions would have made money, on stored candles only.
+"""Checks whether the neural network predictions would have made money, on stored candles.
 
     python backtestModule.py --interval 1h --fee 0.001 --seeds 11
     python backtestModule.py --interval 1h --inputs P0,S,B,W1,W2 --horizon 24
+    python backtestModule.py --interval 1h --inputs P0,S,F
 
 The samples are cut into equal blocks, in time order. The network trains on 4 blocks, trades the
 next one, moves one block forward and starts again, so it is never evaluated on data it was
@@ -12,6 +13,10 @@ The inputs are data types of NeuralNetModule, computed from the raw candles: P0,
 topology distances B, W1, W2. The clusters (C) are not supported, they would have to be fitted
 inside each window. With a horizon the network predicts the return over that many candles, and a
 buy is held for that long before deciding again.
+
+F is one more input, not a data type of NeuralNetModule: the funding rate of the BTCUSDT
+perpetual future, the latest one settled before the candle closed and its means over the last day
+and week. It is downloaded from a public Binance endpoint; the trading is still spot.
 
 Nothing here sends orders or needs exchange keys.
 """
@@ -42,7 +47,9 @@ INDICATORS = {
 
 # Input data types, named as in NeuralNetModule
 TOPOLOGY_METRICS = {"B": 0, "W1": 1, "W2": 2}  # position of each one in the rows of computePeriodDistances
-INPUT_TYPES = ("P0", "P1", "S", "O", *TOPOLOGY_METRICS)
+INPUT_TYPES = ("P0", "P1", "S", "O", *TOPOLOGY_METRICS, "F")
+FUNDING_SPANS = (1, 3, 21)  # settlements: the latest, a day and a week, there is one every 8 hours
+FUNDING_LEAD = 8 * DAY_MS   # downloaded from before the first candle, for its weekly mean
 # DHL, DOC, DHO, DLC, DV, DTMR, DP, DTC: what both period intervals have, one point of a topology cloud
 SHARED_COLUMNS = {"15m": [0, 1, 2, 3, 4, 5, 6, 7], "1h": [0, 1, 2, 3, 4, 6, 8, 9]}
 
@@ -105,14 +112,44 @@ def topologyTables(rows, interval, metrics, periodRows):
     return {metric: np.hstack(tables) for metric, tables in parts.items()}
 
 
-def inputTable(rows, interval, inputs, periodRows=None):
-    """One row per candle with the columns of every data type, as NeuralNetModule feeds them to the network."""
+def fetchFundingRates(startTime, endTime):
+    """(time, rate) of each funding settlement of the BTCUSDT perpetual future, oldest first."""
+    rates = []
+    while startTime <= endTime:
+        page = dsh.GetBinance("/fundingRate", {"symbol": "BTCUSDT", "startTime": startTime, "endTime": endTime,
+                                               "limit": dsh.PAGE_LIMIT}, False)  # public futures data
+        rates += [(record["fundingTime"], float(record["fundingRate"])) for record in page]
+        if len(page) < dsh.PAGE_LIMIT:
+            break
+        startTime = page[-1]["fundingTime"] + 1  # both bounds are inclusive
+    return rates
+
+
+def fundingTable(rows, interval, funding):
+    """One row per candle: the mean of the last FUNDING_SPANS rates settled before it closed."""
+    if not funding:
+        raise ValueError("The F input needs the funding rates")
+    times = np.array([time for time, _ in funding], np.int64)
+    closeTimes = np.array([row[7] for row in rows], np.int64) + DAY_MS // CANDLES_PER_DAY[interval]
+    if closeTimes[-1] - times[-1] > DAY_MS:
+        raise ValueError("The funding rates end before the candles do")
+
+    sums = np.concatenate([[0], np.cumsum([rate for _, rate in funding])])
+    known = np.searchsorted(times, closeTimes)  # number of settlements before each close
+    return np.column_stack([np.where(known >= span, (sums[known] - sums[np.maximum(known - span, 0)]) / span, np.nan)
+                            for span in FUNDING_SPANS])
+
+
+def inputTable(rows, interval, inputs, periodRows=None, funding=None):
+    """One row per candle with the columns of every input, the data types as NeuralNetModule feeds them."""
     unknown = [name for name in inputs if name not in INPUT_TYPES]
     if unknown:
         raise ValueError(f"Inputs not available: {', '.join(unknown)}")
 
     topology = [name for name in inputs if name in TOPOLOGY_METRICS]
     tables = topologyTables(rows, interval, topology, periodRows) if topology else {}
+    if "F" in inputs:
+        tables["F"] = fundingTable(rows, interval, funding)
 
     zeroOrder = zeroOrderIndicators(rows, interval)
     with np.errstate(divide="ignore", invalid="ignore"), contextlib.redirect_stdout(io.StringIO()):
@@ -128,10 +165,10 @@ def inputTable(rows, interval, inputs, periodRows=None):
     return np.hstack([tables[name] for name in inputs])
 
 
-def buildSamples(rows, interval, inputs=Settings.inputs, periodRows=None, horizon=1):
+def buildSamples(rows, interval, inputs=Settings.inputs, periodRows=None, horizon=1, funding=None):
     if horizon < 1:
         raise ValueError(f"The horizon must be at least 1 candle, not {horizon}")
-    table = inputTable(rows, interval, inputs, periodRows)
+    table = inputTable(rows, interval, inputs, periodRows, funding)
 
     # Starts once every column has had a value. secondOrderDelta needs three candles.
     hasValue = np.isfinite(table)
@@ -353,9 +390,11 @@ def compareWithRandom(positions, returns, settings, seed):
 
 ## Backtest -----------------------------------------------------------------------------------
 
-def runBacktest(rows, settings, periodRows=None):
-    """periodRows: the 15m and 1h candles by interval, only needed for the topology inputs."""
-    samples = buildSamples(rows, settings.interval, settings.inputs, periodRows, settings.horizon)
+def runBacktest(rows, settings, periodRows=None, funding=None):
+    """periodRows: the 15m and 1h candles by interval, only needed for the topology inputs.
+    funding: what fetchFundingRates gives, only needed for the F input.
+    """
+    samples = buildSamples(rows, settings.interval, settings.inputs, periodRows, settings.horizon, funding)
     windows = walkForwardWindows(len(samples.features), settings.trainBlocks, settings.testBlocks)
     networks = SeedNetworks(samples.features.shape[1], settings)
     predictions = walkForwardPredict(samples, windows, networks.fitPredict, settings.horizon)
@@ -492,7 +531,13 @@ def main(arguments=None):
     if set(settings.inputs) & set(TOPOLOGY_METRICS):
         periodRows = {interval: dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
                       for interval, _, _ in tpm.PERIODS.values()}
-    result = runBacktest(dsh.GetDataArray_SQL_AllCols(f"rawData_{settings.interval}_s"), settings, periodRows)
+    rows = dsh.GetDataArray_SQL_AllCols(f"rawData_{settings.interval}_s")
+    funding = None
+    if "F" in settings.inputs:
+        lastClose = rows[-1][7] + DAY_MS // CANDLES_PER_DAY[settings.interval]
+        funding = fetchFundingRates(rows[0][7] - FUNDING_LEAD, lastClose)
+        print(f"Funding rates downloaded: {len(funding)}")
+    result = runBacktest(rows, settings, periodRows, funding)
     printReport(result, settings)
 
     os.makedirs("Img", exist_ok=True)

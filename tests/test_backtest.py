@@ -50,6 +50,9 @@ def test_features_never_use_future_candles(interval):
     assert count > 50
     np.testing.assert_allclose(cut.features, full.features[:count])
     np.testing.assert_allclose(cut.nextReturns, full.nextReturns[:count])
+    # the table itself, up to the newest candle: the samples stop one horizon short of it
+    inputs = ("P0", "S")
+    np.testing.assert_allclose(bt.inputTable(rows[:290], interval, inputs), bt.inputTable(rows, interval, inputs)[:290])
 
 
 def test_target_is_the_return_of_the_candle_after_the_features():
@@ -193,6 +196,8 @@ def test_no_input_uses_anything_after_the_decision_candle():
     assert count > 200  # the first weekly distance takes three weeks
     np.testing.assert_allclose(part.features, full.features[:count])
     np.testing.assert_allclose(part.targets, full.targets[:count])
+    np.testing.assert_allclose(bt.inputTable(rows[:cut], "1h", ALL_INPUTS, earlier),
+                               bt.inputTable(rows, "1h", ALL_INPUTS, periodRows)[:cut])
 
 
 def test_inputs_are_the_ones_the_network_is_given(oracle):
@@ -376,3 +381,109 @@ def test_command_line_reports_every_seed_and_saves_the_chart(monkeypatch, capsys
                  "Seed 0", "Seed 1", "Median", "Buy and hold", "Random"):
         assert text in out
     assert os.path.getsize("Img/backtest_15m.png") > 1000
+
+
+# ---- funding rate of the futures, the F input
+
+EIGHT_HOURS = 8 * HOUR_MS
+
+
+def settlements(count, start=MONDAY, seed=0):
+    """(time, rate) as bt.fetchFundingRates gives them: one every 8 hours."""
+    rng = np.random.default_rng(seed)
+    return [(start + i * EIGHT_HOURS, float(rng.normal(1e-4, 3e-4))) for i in range(count)]
+
+
+def test_funding_columns_hold_the_rates_settled_before_each_candle_closed():
+    rows = candles(24 * 10, start=MONDAY)
+    funding = [(MONDAY + i * EIGHT_HOURS, float(i)) for i in range(30)]  # rate i, settled at hour 8 * i
+    table = bt.inputTable(rows, "1h", ("F",), funding=funding)
+    nan = np.nan
+    # latest rate, mean of the last day (3 settlements), mean of the last week (21)
+    expected = {
+        7: [0, nan, nan],  # closes at hour 8: that settlement is not before the close
+        8: [1, nan, nan],
+        16: [2, 1, nan],
+        159: [19, 18, nan],
+        160: [20, 19, 10],
+        168: [21, 20, 11],
+    }
+    for candle, values in expected.items():
+        np.testing.assert_allclose(table[candle], values, err_msg=f"candle {candle}")
+
+    samples = bt.buildSamples(rows, "1h", ("F",), funding=funding)
+    np.testing.assert_allclose(samples.features[0], [20, 19, 10, 20, 19, 10])  # the first with a weekly mean
+
+
+def test_funding_features_never_use_later_settlements():
+    rows = candles(24 * 20, 1, start=MONDAY)
+    funding = settlements(60)
+    cut = 24 * 15  # the last close is a settlement time, and the shortened data does not have that one
+    end = rows[cut - 1][7] + HOUR_MS
+    full = bt.inputTable(rows, "1h", ("F",), funding=funding)
+    part = bt.inputTable(rows[:cut], "1h", ("F",), funding=[rate for rate in funding if rate[0] < end])
+    np.testing.assert_allclose(part, full[:cut])
+
+
+@pytest.mark.parametrize("funding, message", [
+    (None, "needs the funding"),
+    ([], "needs the funding"),
+    (settlements(20), "end before"),  # days older than the newest candle
+])
+def test_funding_input_without_up_to_date_rates_is_rejected(funding, message):
+    with pytest.raises(ValueError, match=message):
+        bt.buildSamples(candles(24 * 20, start=MONDAY), "1h", ("P0", "F"), funding=funding)
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.payload
+
+
+def test_funding_rates_come_from_the_public_futures_api_page_by_page(monkeypatch):
+    available = [(i * EIGHT_HOURS, f"{i / 1e8:.8f}") for i in range(2500)]
+    requests = []
+
+    def request(session, method, url, params=None, **kwargs):
+        requests.append((method, url, sorted(params)))
+        return FakeResponse([{"symbol": "BTCUSDT", "fundingTime": time, "fundingRate": rate}
+                             for time, rate in available
+                             if params["startTime"] <= time <= params["endTime"]][:params["limit"]])
+
+    monkeypatch.setattr(bt.dsh.req.Session, "request", request)
+    rates = bt.fetchFundingRates(available[1][0], available[-2][0])
+
+    assert rates == [(time, float(rate)) for time, rate in available[1:-1]]
+    public = ("GET", "https://fapi.binance.com/fapi/v1/fundingRate", ["endTime", "limit", "startTime", "symbol"])
+    assert requests == [public] * 3  # 1000 a page, and nothing signed
+
+
+def test_command_line_downloads_the_funding_for_the_f_input(monkeypatch, capsys):
+    rows = candles(700, start=MONDAY)
+    asked = []
+
+    def fetch(startTime, endTime):
+        asked.append((startTime, endTime))
+        return settlements((endTime - startTime) // EIGHT_HOURS, startTime)
+
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: rows)
+    monkeypatch.setattr(bt, "fetchFundingRates", fetch)
+    bt.main(["--inputs", "P0,S,F", "--seeds", "1"])
+    out = capsys.readouterr().out
+    # from a week before the first candle, for its weekly mean, to the close of the newest one
+    assert asked == [(MONDAY - 8 * bt.DAY_MS, rows[-1][7] + HOUR_MS)]
+    assert "inputs P0+S+F" in out
+    assert os.path.getsize("Img/backtest_1h_P0-S-F_h1.png") > 1000
+
+
+def test_funding_history_shorter_than_a_week_has_no_weekly_mean():
+    rows = candles(24, start=MONDAY)
+    funding = [(MONDAY, 0.5), (MONDAY + EIGHT_HOURS, 0.25)]
+    table = bt.inputTable(rows, "1h", ("F",), funding=funding)
+    np.testing.assert_allclose(table[-1], [0.25, np.nan, np.nan])
