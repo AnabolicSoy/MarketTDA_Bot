@@ -49,170 +49,59 @@ def ImportAllData():
 
 
 
-def ProcessAllData():
+ZERO_ORDER_INDICATORS = { '1d' : dpm.ZeroOrderIndicators_1d , '1h' : dpm.ZeroOrderIndicators_1h , '15m' : dpm.ZeroOrderIndicators_15m }
 
-    dsh.DeleteLibrary_SQL("proc_Ord0_Data_1d_s")
-    dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
-    dsh.DeleteLibrary_SQL("proc_Ord0_Data_15m_s")
-    
-    dsh.DeleteLibrary_SQL("proc_Ord1_Data_1d_s")
-    dsh.DeleteLibrary_SQL("proc_Ord1_Data_1h_s")
-    dsh.DeleteLibrary_SQL("proc_Ord1_Data_15m_s")
-    
-    dsh.DeleteLibrary_SQL("secondOrderDelta_1d_s")
-    dsh.DeleteLibrary_SQL("secondOrderDelta_1h_s")
-    dsh.DeleteLibrary_SQL("secondOrderDelta_15m_s")
-    
-    dsh.DeleteLibrary_SQL("operatorAnalysis_1d_s")
-    dsh.DeleteLibrary_SQL("operatorAnalysis_1h_s")
-    dsh.DeleteLibrary_SQL("operatorAnalysis_15m_s")
-    
+
+def StoreColumns(tableName,columns): # one list per column of the table
+
+    dsh.AddData2DArray_SQL(tableName,list(zip(*columns)))
+
+
+def ProcessInterval(interval):
+
+    print(f"ProcessInterval --- {interval}")
+
+    for table in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis"):
+        dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
+
+    rawData = dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
+
+    zeroOrder = ZERO_ORDER_INDICATORS[interval](rawData)
+    StoreColumns(f"proc_Ord0_Data_{interval}_s",zeroOrder)
+
+    firstOrder = dpm.FirstOrderIndicators(rawData,*zeroOrder[:5])   # DHL,DOC,DHO,DLC,DV
+    StoreColumns(f"proc_Ord1_Data_{interval}_s",firstOrder)
+
+    StoreColumns(f"secondOrderDelta_{interval}_s",dpm.secondOrderDelta(rawData))
+
+    avgVolPerTrade,priceChangePerTrade = firstOrder[:2]
+    procData = dsh.GetDataArray_SQL_AllCols(f"proc_Ord0_Data_{interval}_s")
+    stateArrays = dpm.operatorAnalysis(procData,avgVolPerTrade,priceChangePerTrade,interval)
+    StoreColumns(f"operatorAnalysis_{interval}_s",[ [ state[0][0] for state in states ] for states in stateArrays ])
+
+
+def OpenTimes(interval):
+
+    return [ row[0] for row in dsh.GetDataArray_SQL(f"rawData_{interval}_s","openTime") ]
+
+
+def ProcessNestedVertex():
+
     dsh.DeleteLibrary_SQL("nestedVertexComputation_1h_15min_s")
+
+    StoreColumns("nestedVertexComputation_1h_15min_s",dpm.nestedVertexComputation_1h_to_15m(
+        dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , OpenTimes('1h') ,
+        dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
+
+
+def ProcessAllData():
 
     print("ProcessAllData --- Start")
 
+    for interval in INTERVALS:
+        ProcessInterval(interval)
 
-    ##----------------------------------------- 1d ------------------------------------------------------------##
-
-    temp_1d_0 = []
-    temp_1d_1 = []
-    temp_1d_2 = []
-    temp_1d_3 = []
-    
-    print("Stop 1 ")
-
-    A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P = dpm.ZeroOrderIndicators_1d( dsh.GetDataArray_SQL_AllCols("rawData_1d_s") )
-
-    for x in range(len(A)):
-
-        temp_1d_0.append(  [ A[x],B[x],C[x],D[x],E[x],F[x],G[x],H[x],I[x],J[x],K[x],L[x],M[x],N[x],O[x],P[x] ] )
-
-    dsh.AddData2DArray_SQL("proc_Ord0_Data_1d_s",temp_1d_0)
-    print("Stop 2 ")
-    F0,F1,F2,F3,F4,F5,F6 = dpm.FirstOrderIndicators( dsh.GetDataArray_SQL_AllCols("rawData_1d_s"),A,B,C,D,E )
-
-    for x in range(len(F0)):
-
-        temp_1d_1.append(  [ F0[x],F1[x],F2[x],F3[x],F4[x],F5[x],F6[x] ] )
-
-    dsh.AddData2DArray_SQL("proc_Ord1_Data_1d_s",temp_1d_1)
-    print("Stop 3 ")
-    S0,S1,S2,S3 = dpm.secondOrderDelta( dsh.GetDataArray_SQL_AllCols("rawData_1d_s") )
-
-    for x in range(len(S0)):
-
-        temp_1d_2.append(  [ S0[x],S1[x],S2[x],S3[x] ]      )
-
-    dsh.AddData2DArray_SQL("secondOrderDelta_1d_s",temp_1d_2)
-    print("Stop 4 ")
-    O0,O1,O2 = dpm.operatorAnalysis( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s") , F0  , F1,'1d')
-    print(len(O0))
-    print(len(O1))
-    print(len(O2))
-    for x in range(len(O0)):
-
-        temp_1d_3.append(  [ O0[x][0][0],O1[x][0][0],O2[x][0][0] ]  )
-
-    print(temp_1d_3)
-    dsh.AddData2DArray_SQL("operatorAnalysis_1d_s",temp_1d_3)
-
-    print("Stop 5 ")
-
-
-    ##----------------------------------------- 1h ------------------------------------------------------------##
-
-
-    temp_1h_0 = []
-    temp_1h_1 = []
-    temp_1h_2 = []
-    temp_1h_3 = []
-
-
-    A,B,C,D,E,F,G,H,I,J = dpm.ZeroOrderIndicators_1h( dsh.GetDataArray_SQL_AllCols("rawData_1h_s") )
-    print(" size A " + str(len(A)))
-    for x in range(len(A)):
-
-        temp_1h_0.append(  [ A[x],B[x],C[x],D[x],E[x],F[x],G[x],H[x],I[x],J[x] ]  )
-
-    dsh.AddData2DArray_SQL("proc_Ord0_Data_1h_s",temp_1h_0)    
-    
-    F0,F1,F2,F3,F4,F5,F6 = dpm.FirstOrderIndicators( dsh.GetDataArray_SQL_AllCols("rawData_1h_s"),A,B,C,D,E )
-    print(" size F0 " + str(len(F0)))
-    for x in range(len(F0)):
-
-        temp_1h_1.append(  [ F0[x],F1[x],F2[x],F3[x],F4[x],F5[x],F6[x]         ]  ) 
-
-    dsh.AddData2DArray_SQL("proc_Ord1_Data_1h_s",temp_1h_1)  
-
-    S0,S1,S2,S3 = dpm.secondOrderDelta( dsh.GetDataArray_SQL_AllCols("rawData_1h_s") )
-    print(" size S0" + str(len(S0)))
-    for x in range(len(S0)):
-
-        temp_1h_2.append(  [ S0[x],S1[x],S2[x],S3[x]                           ]  )
-
-    dsh.AddData2DArray_SQL("secondOrderDelta_1h_s",temp_1h_2)  
-
-    O0,O1,O2 = dpm.operatorAnalysis( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , F0  , F1,'1h')
-    print(" size O0 " + str(len(O0)))
-    for x in range(len(O0)):
-    
-        temp_1h_3.append(  [ O0[x][0][0],O1[x][0][0],O2[x][0][0]                                 ]  )
-
-    dsh.AddData2DArray_SQL("operatorAnalysis_1h_s",temp_1h_3) 
-    
-    ##----------------------------------------- 15m ------------------------------------------------------------##
-     
-    temp_15m_0 = []
-    temp_15m_1 = []
-    temp_15m_2 = []
-    temp_15m_3 = []
-
-    A,B,C,D,E,F,G,H = dpm.ZeroOrderIndicators_15m( dsh.GetDataArray_SQL_AllCols("rawData_15m_s") )
-
-    for x in range(len(A)):
-
-        temp_15m_0.append(  [ A[x],B[x],C[x],D[x],E[x],F[x],G[x],H[x]    ]  )
-    
-    dsh.AddData2DArray_SQL("proc_Ord0_Data_15m_s",temp_15m_0)
-
-    F0,F1,F2,F3,F4,F5,F6 = dpm.FirstOrderIndicators( dsh.GetDataArray_SQL_AllCols("rawData_15m_s"),A,B,C,D,E )
-
-    for x in range(len(F0)):
-    
-        temp_15m_1.append(  [ F0[x],F1[x],F2[x],F3[x],F4[x],F5[x],F6[x]  ]  )    
-
-    dsh.AddData2DArray_SQL("proc_Ord1_Data_15m_s",temp_15m_1)
-
-    S0,S1,S2,S3 = dpm.secondOrderDelta( dsh.GetDataArray_SQL_AllCols("rawData_15m_s") )
-
-    for x in range(len(S0)):
-    
-        temp_15m_2.append(  [ S0[x],S1[x],S2[x],S3[x]                    ]  )
-
-    dsh.AddData2DArray_SQL("secondOrderDelta_15m_s",temp_15m_2)
-
-    O0,O1,O2 = dpm.operatorAnalysis( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , F0  , F1,'15m')
-    
-    for x in range(len(O0)):
-    
-        temp_15m_3.append(  [ O0[x][0][0],O1[x][0][0],O2[x][0][0]                                 ]  )
-
-    dsh.AddData2DArray_SQL("operatorAnalysis_15m_s",temp_15m_3)
-
-    ##------------------------------------------------1h-15m---------------------------------------------------------##
-    temp_1h_4 = []
-
-    R1,R2, R3 = dpm.nestedVertexComputation_1h_to_15m( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") )
-
-    for x in range(len(R1)):        
-    
-        temp_1h_4.append(  [ R1[x],R2[x],R3[x]                                 ]  )
-
-    dsh.AddData2DArray_SQL("nestedVertexComputation_1h_15min_s",temp_1h_4)
-
-    print(" len R1 " + str(len(R1)))
-
-    ##------------------------------------------------1h-15m---------------------------------------------------------##
+    ProcessNestedVertex()
 
     UpdateUI()
 
@@ -221,8 +110,6 @@ def ProcessAllData():
 def PrintProcData():
 
     data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s")
-
-    print(data)
 
     if len(data) == 0:
         print(" No Data")
@@ -234,8 +121,6 @@ def PrintProcData():
 def PrintRawData():
 
     data = dsh.GetDataArray_SQL_AllCols("rawData_1d_s")
-
-    print(data)
 
     if len(data) == 0:
         print(" No Data ")
@@ -263,9 +148,10 @@ def UpdateUI():
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 
 def DebugFunc_1():
-    
-    retVal_1,retVal_2,deltaArray = dpm.nestedVertexComputation_1h_to_15m( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") )
-    print(retVal_1)
+
+    # the values stored by the last Process Data, already matched by candle time
+    stored = dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")
+    retVal_1,retVal_2,deltaArray = np.array(stored,dtype = float).reshape(-1,3).T
     datalen = np.arange(len(retVal_1))
 
     boolArray = []
