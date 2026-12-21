@@ -487,3 +487,37 @@ def test_funding_history_shorter_than_a_week_has_no_weekly_mean():
     funding = [(MONDAY, 0.5), (MONDAY + EIGHT_HOURS, 0.25)]
     table = bt.inputTable(rows, "1h", ("F",), funding=funding)
     np.testing.assert_allclose(table[-1], [0.25, np.nan, np.nan])
+
+
+def candlesFromChanges(changes, seed=0):
+    """Rows shaped like rawData_* with the given return on each candle, from MONDAY on."""
+    rng = np.random.default_rng(seed)
+    rows, price = [], 50000.0
+    for i, change in enumerate(changes):
+        close = price * (1 + change)
+        high = max(price, close) * (1 + rng.uniform(0.001, 0.005))
+        low = min(price, close) * (1 - rng.uniform(0.001, 0.005))
+        volume = rng.uniform(100, 1000)
+        rows.append([str(price), str(high), str(low), str(close), str(volume), int(rng.integers(1000, 9000)),
+                     str(volume * rng.uniform(0.3, 0.7)), MONDAY + i * HOUR_MS])
+        price = close
+    return rows
+
+
+def test_finds_a_planted_funding_effect_only_when_the_funding_is_aligned_with_the_candles():
+    count = 1800
+    funding = settlements(count // 8 + 30, seed=1)
+    rates = np.array([rate for _, rate in funding])
+    standard = (rates - rates.mean()) / rates.std()
+    changes = np.random.default_rng(2).normal(0, 0.004, count)
+    # decided at the close of candle i, the rate settled before it is settlement i // 8: it moves candle i + 1
+    changes[1:] += 0.002 * standard[np.arange(count - 1) // 8]
+    rows = candlesFromChanges(changes)
+    settings = bt.Settings(seeds=2, maxEpochs=40, randomRuns=50, inputs=("P0", "S", "F"))
+    backwards = [(time, rate) for (time, _), rate in zip(funding, rates[::-1])]  # same rates, wrong candles
+
+    aligned = bt.medians(bt.runBacktest(rows, settings, funding=funding)["runs"])
+    misaligned = bt.medians(bt.runBacktest(rows, settings, funding=backwards)["runs"])
+    assert aligned["correlation"] > 0.2  # 0.45 would be a perfect forecast of the planted part
+    assert aligned["netReturn"] > 0
+    assert abs(misaligned["correlation"]) < 0.12  # the candles alone say nothing about it
