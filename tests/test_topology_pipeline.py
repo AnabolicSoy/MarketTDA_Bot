@@ -49,6 +49,31 @@ def test_old_persistence_tables_are_upgraded(oracle):
     assert cur.execute("SELECT periodStart,periodEnd FROM persistenceDistance_1w").fetchall() == [(1, 2)]
 
 
+def test_first_start_can_be_repeated_after_it_was_interrupted(oracle, tmp_path, monkeypatch):
+    dsh, connect, opened = oracle.dsh, sqlite3.connect, []
+    (tmp_path / "SQLite").mkdir()
+
+    def connect_and_stop(path):  # as if the program was closed before the last table
+        connection = connect(path)
+        connection.set_authorizer(lambda action, name, *_: sqlite3.SQLITE_DENY if name == "persistenceDistance_1w" else sqlite3.SQLITE_OK)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))
+    monkeypatch.setattr(dsh.sql, "connect", connect_and_stop)
+    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+        dsh.startupSQLiteDataSources()
+    opened[0].close()
+    monkeypatch.setattr(dsh.sql, "connect", connect)
+
+    dsh.startupSQLiteDataSources()
+
+    names = "SELECT name FROM sqlite_master WHERE type='table'"
+    new = connect(tmp_path / "SQLite" / "market.db")
+    assert set(new.execute(names)) == set(dsh.dataBase.execute(names))
+    new.close()
+
+
 # ---- model inputs
 
 @pytest.fixture

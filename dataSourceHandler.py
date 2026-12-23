@@ -54,6 +54,8 @@ def startupSQLiteDataSources():
 
     cursor_ = dataBase.cursor()
 
+    cursor_.execute("BEGIN IMMEDIATE")   # all the tables or none, if the program closes half-way. A second program waits for the first
+
     if cursor_.execute("SELECT name FROM sqlite_master WHERE name='rawData_1d_s'").fetchone() is None:
 
 
