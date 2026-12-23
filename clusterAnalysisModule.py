@@ -1,3 +1,5 @@
+import argparse
+
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
@@ -89,14 +91,32 @@ def TransitionMatrix(labels, clusterCount): # [i][j] : from cluster i to cluster
 def NextPriceChange(labels, priceDelta, clusterCount, minSize=MIN_CLUSTER_SIZE):
 
     # priceDelta[x] : change from candle x to candle x+1, so the last candle has none
+    # returns the average change, its standard error, the average size of the change ( up or down ) and the candles used
 
     labels = np.asarray(labels)[:len(priceDelta)]
     priceDelta = np.asarray(priceDelta)
 
     size = np.array([(labels == c).sum() for c in range(clusterCount)])
-    mean = np.array([priceDelta[labels == c].mean() if size[c] >= minSize else np.nan for c in range(clusterCount)])
+    mean, error, amplitude = np.full((3, clusterCount), np.nan)
 
-    return {'mean': mean, 'size': size} # Next Price Change
+    for c in np.flatnonzero(size >= minSize):
+        changes = priceDelta[labels == c]
+        mean[c] = changes.mean()
+        error[c] = changes.std(ddof=1) / np.sqrt(size[c])
+        amplitude[c] = np.abs(changes).mean()
+
+    return {'mean': mean, 'error': error, 'amplitude': amplitude, 'size': size} # Next Price Change
+
+
+def PeriodStatistics(labels, priceDelta, clusterCount, minSize): # labels and changes of the candles of one period
+
+    counts, probabilities = TransitionMatrix(labels, clusterCount)
+
+    return {
+        'transitionCounts': counts,
+        'transitions': probabilities,
+        'priceChange': NextPriceChange(labels, priceDelta, clusterCount, minSize),
+    } # Period Statistics
 
 
 def FitClusterSpaces(interval, trainLength): # trainLength : how many of the first candles are in the training period
@@ -105,9 +125,10 @@ def FitClusterSpaces(interval, trainLength): # trainLength : how many of the fir
             for name, table in SPACES.items()} # Fit Cluster Spaces
 
 
-def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE):
+def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None):
 
     # labels cover every candle, the statistics only the training period
+    # testStart : first candle of the test period, which then has its own statistics in 'test'
 
     priceDelta = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols('rawData_' + interval + '_s'))
     result = {}
@@ -116,15 +137,15 @@ def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE):
 
         labels = AssignClusters(model, dsh.GetDataArray_SQL_AllCols(SPACES[name] + interval + '_s'))
         clusterCount = len(model['centroids'])
-        counts, probabilities = TransitionMatrix(labels[:trainLength], clusterCount)
 
         result[name] = {
             'model': model,
             'labels': labels,
-            'transitionCounts': counts,
-            'transitions': probabilities,
-            'priceChange': NextPriceChange(labels[:trainLength], priceDelta[:trainLength - 1], clusterCount, minSize),
+            **PeriodStatistics(labels[:trainLength], priceDelta[:trainLength - 1], clusterCount, minSize),
         }
+
+        if testStart is not None:
+            result[name]['test'] = PeriodStatistics(labels[testStart:], priceDelta[testStart:], clusterCount, minSize)
 
     return result # Analyse Clusters
 
@@ -147,3 +168,75 @@ def SaveClusterSpaces(path, models):
 def LoadClusterSpaces(path):
     with np.load(path) as data:
         return {name: {key: data[f"{name}_{key}"] for key in ('low', 'high', 'mean', 'std', 'centroids')} for name in SPACES}
+
+
+# ---- Do the clusters behave in the test period as they did in training ?
+
+def NetPeriods(interval): # training length and first test candle of a model with P0 and S inputs, 1 past candle and DP output
+
+    import NeuralNetModule as nnm   # here because it imports this module
+
+    targets = np.array(dsh.GetDataArray_SQL('proc_Ord0_Data_' + interval + '_s', 'DP'), dtype=float)
+    samples = nnm.ValidSampleIndex(nnm.LoadInputTable(interval, ['P0', 'S']), targets, 1)
+    training, _, test = nnm.SplitByTime(len(samples))
+
+    return samples[training][-1] + 1, samples[test][0] # Net Periods
+
+
+def ConfirmedDirection(training, test): # of each cluster : 1 up, -1 down, 0 if the periods disagree or one may be chance
+
+    # training , test : price change of each period
+
+    training, test = (np.where(np.abs(x['mean']) > 2 * x['error'], np.sign(x['mean']), 0) for x in (training, test))
+
+    return np.where(training == test, training, 0).astype(int) # Confirmed Direction
+
+
+def _pair(training, test, form): # - for unknown values
+    return ' -> '.join('-' if np.isnan(x) else format(x, form) for x in (training, test))
+
+
+def PrintReport(interval):
+
+    trainLength, testStart = NetPeriods(interval)
+    spaces = AnalyseClusters(interval, trainLength, testStart=testStart)
+    testLength = len(spaces['S0']['labels']) - testStart
+
+    print(f"\n{interval}: clusters fitted on the first {trainLength} candles, test on the {testLength} candles from {testStart} on")
+    print("Values are training -> test, the changes are the ones of the next candle")
+
+    for name, space in spaces.items():
+
+        periods = space['priceChange'], space['test']['priceChange']
+        share = [x['size'] / x['size'].sum() for x in periods]
+        direction = ConfirmedDirection(*periods)
+        clusters = range(len(direction))
+
+        print(f"\n{name}: {len(clusters)} clusters")
+        print(f"{'cluster':>8}{'candles':>16}{'up or down':>20}{'average':>22}{'margin':>20}{'direction':>14}")
+
+        for c in clusters:
+            print(f"{c:>8}"
+                  f"{_pair(*(x[c] for x in share), '.0%'):>16}"
+                  f"{_pair(*(x['amplitude'][c] for x in periods), '.3%'):>20}"
+                  f"{_pair(*(x['mean'][c] for x in periods), '.3%'):>22}"
+                  f"{_pair(*(2 * x['error'][c] for x in periods), '.3%'):>20}"
+                  f"{('unconfirmed', 'up', 'down')[direction[c]]:>14}")
+
+        print(f"{'to':>8}" + ''.join(f"{c:>16}" for c in clusters))
+
+        for c in clusters:
+            print(f"{f'from {c}':>8}" + ''.join(
+                f"{_pair(space['transitions'][c][to], space['test']['transitions'][c][to], '.0%'):>16}" for to in clusters))
+
+    print("\nmargin: 2 standard errors. A direction is only confirmed if the average is beyond it, to the same side, in both periods")
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description="Compares the clusters in the training and test periods of the neural net")
+    parser.add_argument('--interval', choices=('1d', '1h', '15m'), default='1h')
+    PrintReport(parser.parse_args(arguments).interval)
+
+
+if __name__ == "__main__":
+    main()

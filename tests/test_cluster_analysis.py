@@ -98,11 +98,18 @@ def test_price_change_is_the_one_of_the_next_candle():
     assert result["size"].tolist() == [2, 2]
 
 
+def test_price_change_has_its_standard_error_and_its_size_in_any_direction():
+    result = cam.NextPriceChange([0, 1, 0, 1, 0], [0.1, -0.2, 0.3, -0.4], 2, 2)
+    np.testing.assert_allclose(result["error"], [0.1, 0.1])  # deviation of 0.1414 over the root of 2 candles
+    np.testing.assert_allclose(result["amplitude"], [0.2, 0.3])
+
+
 def test_small_clusters_have_no_average_change():
     result = cam.NextPriceChange([0, 0, 0, 1, 0], [0.1, 0.1, 0.1, 0.9], 2, 2)
     assert result["mean"][0] == pytest.approx(0.1)
     assert np.isnan(result["mean"][1])
     assert result["size"].tolist() == [3, 1]
+    assert np.isnan([result["error"][1], result["amplitude"][1]]).all()
 
 
 # ---- AnalyseClusters
@@ -144,6 +151,68 @@ def test_analysis_ignores_everything_after_the_training_period():
             np.testing.assert_array_equal(before[name]["model"][key], after[name]["model"][key])
         np.testing.assert_array_equal(before[name]["transitions"], after[name]["transitions"])
         np.testing.assert_array_equal(before[name]["priceChange"]["mean"], after[name]["priceChange"]["mean"])
+
+
+def test_analysis_of_the_test_period_uses_only_its_candles():
+    close = fill()
+    trainingOnly = cam.AnalyseClusters("1h", 80, minSize=5)
+    result = cam.AnalyseClusters("1h", 80, minSize=5, testStart=100)
+    change = np.array(close[101:]) / np.array(close[100:-1]) - 1
+    for name, space in result.items():
+        test = space["test"]
+        assert test["transitionCounts"].sum() == test["priceChange"]["size"].sum() == 19
+        assert test["priceChange"]["mean"][space["labels"][100]] == pytest.approx(change[0::2].mean())
+        np.testing.assert_array_equal(space["transitionCounts"], trainingOnly[name]["transitionCounts"])
+        np.testing.assert_array_equal(space["priceChange"]["mean"], trainingOnly[name]["priceChange"]["mean"])
+
+
+# ---- Training compared with test
+
+@pytest.mark.parametrize("training, test, direction", [
+    ((0.3, 0.1), (0.5, 0.2), 1),
+    ((-0.3, 0.1), (-0.5, 0.2), -1),
+    ((0.3, 0.1), (-0.5, 0.2), 0),        # the other way in the test period
+    ((0.1, 0.1), (0.5, 0.2), 0),         # may be chance in training
+    ((0.3, 0.1), (0.1, 0.2), 0),         # may be chance in the test period
+    ((np.nan, np.nan), (0.5, 0.2), 0),   # too small a cluster
+])
+def test_direction_is_only_confirmed_when_both_periods_agree_beyond_chance(training, test, direction):
+    training, test = ({"mean": np.array([mean]), "error": np.array([error])} for mean, error in (training, test))
+    assert cam.ConfirmedDirection(training, test).tolist() == [direction]
+
+
+def test_periods_are_the_ones_of_a_model(create):
+    fill()
+    # The first samples are lost, so the periods are not just shares of the candles
+    dsh.cursor.execute("UPDATE secondOrderDelta_1h_s SET close_SOD = NULL WHERE rowid IN "
+                       "(SELECT rowid FROM secondOrderDelta_1h_s ORDER BY rowid LIMIT 15)")
+    inputs = create("m", ["P0", "S"])
+    training, _, test = nnm.SplitByTime(len(inputs))
+    trainLength, testStart = cam.NetPeriods("1h")
+    candles = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s")
+    np.testing.assert_array_equal(inputs[training][-1][:10], candles[trainLength - 1])
+    np.testing.assert_array_equal(inputs[test][0][:10], candles[testStart])
+
+
+def test_report_shows_training_next_to_test(capsys):
+    fill(600)
+    cam.main(["--interval", "1h"])
+    report = capsys.readouterr().out
+    # 598 samples : candles 1 to 598. The training part ends in candle 419 and the test part starts in candle 509
+    assert "1h: clusters fitted on the first 420 candles, test on the 91 candles from 509 on" in report
+    assert all(f"{space}: 2 clusters" in report for space in cam.SPACES)
+    assert report.count("0% -> 0%") == report.count("100% -> 100%") == 6  # each cluster always goes to the other one
+
+
+def test_report_confirms_a_planted_direction(capsys):
+    fill(600)
+    # The price rises 10% after each candle of one cluster and falls 9.091% after each one of the other
+    dsh.cursor.execute("UPDATE rawData_1h_s SET close = 100 + 10 * (rowid % 2)")
+    cam.main(["--interval", "1h"])
+    clusters = [line for line in capsys.readouterr().out.splitlines() if line.endswith((" up", " down"))]
+    assert len(clusters) == 6
+    for line in clusters:
+        assert ("-9.091% -> -9.091%" in line) == line.endswith("down")
 
 
 # ---- Model input
