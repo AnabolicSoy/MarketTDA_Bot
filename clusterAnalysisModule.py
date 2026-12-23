@@ -32,13 +32,30 @@ MIN_CLUSTER_SIZE  = 30        # smaller clusters have no average price change
 PRICE_CLUSTERS    = 5         # price sorted clusters, with the same number of training candles each
 
 
+class DataNotReady(ValueError): # its message says what is missing
+    pass
+
+
+def CheckData(interval): # one row per candle in every table, or the clusters would get the price changes of other candles
+
+    raw = 'rawData_' + interval + '_s'
+    count, *processed = [dsh.cursor.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                         for table in (raw, *(table + interval + '_s' for table in SPACES.values()))]
+
+    if count == 0 or not dsh.HasOpenTime(raw):   # the candles of old versions have no time
+        raise DataNotReady(f"import the {interval} candles first")
+
+    if any(rows != count for rows in processed):
+        raise DataNotReady('processed data does not match the candles, run "Clear and Process Raw Data"') # Check Data
+
+
 def FitClusters(data): # number of clusters : the one with the best silhouette
 
     data = np.array(data, dtype=float)
     data = data[np.isfinite(data).all(axis=1)]
 
     if len(data) <= MAX_CLUSTERS:
-        raise ValueError(f"only {len(data)} valid candles to cluster, more than {MAX_CLUSTERS} are needed")
+        raise DataNotReady(f"only {len(data)} valid candles to cluster, more than {MAX_CLUSTERS} are needed")
 
     low, high = np.percentile(data, EXTREMES, axis=0)
     limited = np.clip(data, low, high)
@@ -152,6 +169,8 @@ def FitClusterSpaces(interval, trainLength): # trainLength : how many of the fir
 
 def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None): # natural clusters, see ClusterStatistics
 
+    CheckData(interval)
+
     priceDelta = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols('rawData_' + interval + '_s'))
     result = {}
 
@@ -209,9 +228,14 @@ def NetPeriods(interval): # training length and first test candle of a model wit
 
     import NeuralNetModule as nnm   # here because it imports this module
 
+    CheckData(interval)
+
     targets = np.array(dsh.GetDataArray_SQL('proc_Ord0_Data_' + interval + '_s', 'DP'), dtype=float)
     samples = nnm.ValidSampleIndex(nnm.LoadInputTable(interval, ['P0', 'S']), targets, 1)
     training, _, test = nnm.SplitByTime(len(samples))
+
+    if len(samples[test]) == 0:   # then the training period may be empty too
+        raise DataNotReady(f"only {len(samples)} candles have all the indicators, too few for a training and a test period")
 
     return samples[training][-1] + 1, samples[test][0] # Net Periods
 
@@ -478,8 +502,12 @@ def main(arguments=None):
                         help="also save the standard deviation and the correlation with the next candle of the indicators of each cluster")
     options = parser.parse_args(arguments)
 
-    trainLength, testStart = NetPeriods(options.interval)
-    spaces = AnalyseClusters(options.interval, trainLength, testStart=testStart)
+    try:
+        trainLength, testStart = NetPeriods(options.interval)
+        spaces = AnalyseClusters(options.interval, trainLength, testStart=testStart)
+    except DataNotReady as error:
+        raise SystemExit(str(error))
+
     spaces['Price'] = AnalysePriceClusters(options.interval, trainLength, testStart=testStart)
 
     PrintReport(options.interval, trainLength, testStart, spaces)

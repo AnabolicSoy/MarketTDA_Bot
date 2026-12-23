@@ -188,6 +188,57 @@ def test_analysis_of_the_test_period_uses_only_its_candles():
         np.testing.assert_array_equal(space["priceChange"]["mean"], trainingOnly[name]["priceChange"]["mean"])
 
 
+# ---- Data that is not ready
+
+TABLES = ("rawData", "proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta")
+
+
+def test_report_without_candles_says_to_import_them():
+    for table in TABLES:
+        dsh.DeleteLibrary_SQL(f"{table}_1h_s")
+    with pytest.raises(SystemExit, match="^import the 1h candles first$"):
+        cam.main(["--interval", "1h"])
+
+
+def test_report_of_candles_without_time_says_to_import_them():
+    # Old versions did not keep the time of each candle
+    fill(600)
+    dsh.cursor.execute("BEGIN")
+    dsh.cursor.execute("ALTER TABLE rawData_1h_s RENAME COLUMN openTime TO number")
+    try:
+        with pytest.raises(SystemExit, match="^import the 1h candles first$"):
+            cam.main(["--interval", "1h"])
+    finally:
+        dsh.dataBase.rollback()
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_report_of_candles_not_processed_says_to_process_them(table):
+    fill(600)
+    dsh.cursor.execute(f"DELETE FROM {table}_1h_s WHERE rowid = (SELECT MAX(rowid) FROM {table}_1h_s)")
+    with pytest.raises(SystemExit, match='^processed data does not match the candles, run "Clear and Process Raw Data"$'):
+        cam.main(["--interval", "1h"])
+
+
+def test_clusters_never_get_the_price_changes_of_other_candles():
+    # With one candle less, each price change would belong to the candle before
+    fill()
+    dsh.cursor.execute("DELETE FROM rawData_1h_s WHERE rowid = (SELECT MIN(rowid) FROM rawData_1h_s)")
+    with pytest.raises(ValueError, match="processed data does not match the candles"):
+        cam.AnalyseClusters("1h", 80, minSize=5)
+
+
+@pytest.mark.parametrize("count, message", [
+    (1, "^only 0 candles have all the indicators, too few for a training and a test period$"),
+    (5, "^only 3 candles have all the indicators, too few for a training and a test period$"),
+    (6, "^only 4 valid candles to cluster, more than 8 are needed$"),
+])
+def test_report_of_too_few_candles_says_so(count, message):
+    fill(count)
+    with pytest.raises(SystemExit, match=message):
+        cam.main(["--interval", "1h"])
+
+
 # ---- Price sorted clusters
 
 CYCLE = [0.03, -0.05, 0.0, 0.05, -0.03]  # groups 3, 0, 2, 4 and 1
