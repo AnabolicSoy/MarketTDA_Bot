@@ -229,7 +229,7 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
 
 def test_range_is_compared_with_the_range_of_the_current_candle():
     # The current range is not among these inputs
-    fill("proc_Ord0_Data_1h_s", numbered(40, 10))
+    fill_processed(numbered(40, 10))
     fill("secondOrderDelta_1h_s", numbered(40, 4, offset=5000))
     create(types=("S",), outputs=("DHL",))
     nnm.TrainModel("m", 1, 32, 5)
@@ -238,7 +238,7 @@ def test_range_is_compared_with_the_range_of_the_current_candle():
 
 
 def test_range_evaluation_scores_error_and_direction():
-    fill("proc_Ord0_Data_1h_s", predictable_candles(target="DHL"))
+    fill_processed(predictable_candles(target="DHL"))
     create(neurons=(16,), outputs=("DHL",), rate="0.03")
     nnm.TrainModel("m", 40, 32, 10)
     result = nnm.EvaluateModel("m")
@@ -246,6 +246,49 @@ def test_range_evaluation_scores_error_and_direction():
     assert result["linear"]["direction"] == 100
     assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
     assert result["model"]["direction"] > 85
+
+
+def ranges_by_hour(count=1200, seed=0):
+    """DHL depends on the hour only, except for rare spikes; returns the size of each spike."""
+    rng = np.random.default_rng(seed)
+    spikes = np.where(rng.random(count) < 0.15, 5.0, 0.0)
+    rows = np.full((count, 10), 100.0)
+    rows[:, 0] = 101 + rng.permutation(24)[np.arange(count) % 24] / 10 + spikes
+    fill("proc_Ord0_Data_1h_s", rows.tolist())
+    fill("rawData_1h_s", [[1] * 7 + [i * 3_600_000] for i in range(count)])
+    return spikes
+
+
+def test_range_evaluation_includes_the_formula_whatever_the_model_inputs():
+    spikes = ranges_by_hour()
+    fill("secondOrderDelta_1h_s", np.random.default_rng(1).normal(size=(1200, 4)).tolist())
+    create(types=("S",), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 256, 5)
+    result = nnm.EvaluateModel("m")
+    test = nnm.SplitByTime(1199)[2]
+    # Least absolute error ignores the spikes, so they are all that is left
+    assert result["formula"]["mae"] == pytest.approx(spikes[1:][test].mean(), abs=0.02)
+    assert result["formula"]["mae"] < result["linear"]["mae"]
+
+
+def test_formula_is_fitted_on_the_training_part_only():
+    ranges_by_hour()
+    create(outputs=("DHL",))
+    nnm.TrainModel("m", 1, 256, 5)
+    before = nnm.EvaluateModel("m")["formula"]
+    y = np.load("NN/m/Output_Data.npy")
+    y[nnm.SplitByTime(len(y))[1]] += 50
+    np.save("NN/m/Output_Data.npy", y)
+    assert nnm.EvaluateModel("m")["formula"] == before
+
+
+def test_formula_is_empty_without_enough_candles_or_without_its_array():
+    ranges_by_hour(100)
+    create(outputs=("DHL",))
+    nnm.TrainModel("m", 1, 256, 5)
+    assert nnm.EvaluateModel("m")["formula"] is None
+    os.remove("NN/m/Formula_Data.npy")  # models created before it was saved
+    assert nnm.EvaluateModel("m")["formula"] is None
 
 
 def test_evaluation_needs_a_price_or_range_output():

@@ -147,6 +147,11 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
     return np.hstack(dataSet)
 
 
+# inputs of the simple formula that the range models are compared with ( recent mean ranges , hour and weekday )
+
+formulaDataTypes = ['V','T']
+
+
 # current candle first, followed by the regressionMod previous ones
 
 def BuildInputRow(table,x,regressionMod):
@@ -210,14 +215,14 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     if len(sampleIndex) == 0:
         raise ValueError("no valid samples")
 
-    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces
+    return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces,sampleIndex
 
 
 # returns inputs, outputs and the clusters used by the C data type ( None without it )
 
 def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
 
-    InputStructure,OutputStructure,_,clusterSpaces = BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array)
+    InputStructure,OutputStructure,_,clusterSpaces,_ = BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array)
 
     return InputStructure,OutputStructure,clusterSpaces
 
@@ -235,7 +240,9 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if str(optimizer_) != 'adam':
         raise ValueError("optimizer not available : " + str(optimizer_))
 
-    InputStructure,OutputStructure,CurrentStructure,clusterSpaces = BuildSamples(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
+    InputStructure,OutputStructure,CurrentStructure,clusterSpaces,sampleIndex = BuildSamples(modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array)
+
+    FormulaStructure = LoadInputTable(modelTimeInerval,formulaDataTypes)[sampleIndex] if 'DHL' in outputIndex_Array else None
 
     modelFolderPath = fileAdress + str(name)
 
@@ -265,6 +272,9 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     np.save(modelFolderPath + str("/Output_Data"), OutputStructure )
     np.save(modelFolderPath + str("/Input_Data") , InputStructure  )
     np.save(modelFolderPath + str("/Current_Data") , CurrentStructure )
+
+    if FormulaStructure is not None:
+        np.save(modelFolderPath + str("/Formula_Data") , FormulaStructure )
 
     if clusterSpaces is not None:
         cam.SaveClusterSpaces( modelFolderPath + "/clusters.npz" , clusterSpaces )
@@ -415,9 +425,54 @@ def ScorePrediction(predicted,actual,reference):
     return { 'mae' : float( np.mean( np.abs(predicted-actual) ) ) , 'direction' : direction }
 
 
+# linear regression with the least absolute error, by reweighted least squares
+# returns the function that predicts
+
+def FitLeastAbsolute(X,Y):
+
+    mean,std = X.mean(axis=0),X.std(axis=0)
+    std[std == 0] = 1
+
+    addIntercept = lambda x : np.column_stack( [ np.ones(len(x)) , ( x - mean ) / std ] )
+
+    A = addIntercept(X)
+    weights = np.ones(len(Y))
+
+    for _ in range(40):
+        G = A * weights[:,None]
+        beta = np.linalg.solve( G.T @ A + 1e-6 * np.eye(A.shape[1]) , G.T @ Y )
+        weights = 1 / np.maximum( np.abs( Y - A @ beta ) , 1e-3 )
+
+    return lambda x : addIntercept(x) @ beta
+
+
+# score of the simple formula on the test part , None if the model was created without its inputs or there are too few candles
+
+def EvaluateFormula(name,Y,reference):
+
+    path = fileAdress + str(name) + "/Formula_Data.npy"
+
+    if not os.path.exists(path):
+        return None
+
+    X = np.load(path)
+
+    train,_,test = SplitByTime(len(X))
+
+    fitRows = np.isfinite(X[train]).all(axis=1)
+
+    if fitRows.sum() <= X.shape[1] or not np.isfinite(X[test]).all():
+        return None
+
+    predict = FitLeastAbsolute( X[train][fitRows] , Y[train][fitRows] )
+
+    return ScorePrediction( predict(X[test]) , Y[test] , reference[test] )
+
+
 # compares the model on the test part with "no change" and a linear regression on the same inputs
 # DP  : close as a percentage of the previous close , no change = 100
 # DHL : high as a percentage of the low             , no change = same value as the current candle
+#       also compared with a simple formula on the recent mean ranges , hour and weekday
 
 def EvaluateModel(name):
 
@@ -445,9 +500,14 @@ def EvaluateModel(name):
 
     linear = LinearRegression().fit( X_norm[train] , Y[train] )
 
-    return { 'model'    : ScorePrediction( PredictSamples(name,X[test])[:,index] , Y[test] , reference[test] ) ,
-             'noChange' : ScorePrediction( reference[test]                      , Y[test] , reference[test] ) ,
-             'linear'   : ScorePrediction( linear.predict(X_norm[test])         , Y[test] , reference[test] ) }
+    result = { 'model'    : ScorePrediction( PredictSamples(name,X[test])[:,index] , Y[test] , reference[test] ) ,
+               'noChange' : ScorePrediction( reference[test]                      , Y[test] , reference[test] ) ,
+               'linear'   : ScorePrediction( linear.predict(X_norm[test])         , Y[test] , reference[test] ) }
+
+    if output == 'DHL':
+        result['formula'] = EvaluateFormula(name,Y,reference)
+
+    return result
 
 
 # prints the evaluation and the prediction of the next candle
