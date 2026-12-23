@@ -12,6 +12,7 @@ import pylab as pl
 import matplotlib.pyplot as plt
 
 from gudhi.wasserstein import wasserstein_distance
+from gudhi.sklearn.rips_persistence import RipsPersistence
 from gudhi.datasets.generators import points
 
 
@@ -35,42 +36,19 @@ def computePersistenceDistance( persistenceDiagram_1, persistenceDiagram_2 ):
 
 def computePersistence(pointCloud,epsilon = None):
 
-    pointCloud = np.asarray(pointCloud,dtype = float)
+    rips = RipsPersistence( homology_dimensions = [0,1] , threshold = np.inf if epsilon is None else epsilon )
 
-    if epsilon is None:
-        # past the enclosing radius one point is linked to all others, so no feature can be left alive
-        distances = np.linalg.norm( pointCloud[:,None] - pointCloud[None] , axis = 2 )
-        epsilon = distances.max(axis = 1).min() * (1 + 1e-9)
+    (H0,H1), = rips.fit_transform( [ np.asarray(pointCloud,dtype = float) ] )
 
-    ripsComplex = gd.RipsComplex( points = pointCloud , max_edge_length = epsilon)
+    # one component never dies, in every cloud: it carries no information
+    H0 = np.delete( H0 , np.argmax(H0[:,1]) , axis = 0 )
 
-    simplexTree = ripsComplex.create_simplex_tree( max_dimension = 1 )
-
-    # removes the edges that do not change the persistence, the result is the same with far fewer triangles
-    simplexTree.collapse_edges()
-
-    # triangles are enough to close every loop of H1
-    simplexTree.expansion(2)
-
-    # without the flag the highest dimension is skipped, which would be H1 if no triangle is left
-    simplexTree.compute_persistence( persistence_dim_max = True )
-
-    diagrams = []
-
-    for dimension in (0,1):
-
-        diagram = np.array(simplexTree.persistence_intervals_in_dimension(dimension)).reshape(-1,2)
-
-        if dimension == 0:
-            # one component never dies, in every cloud: it carries no information
-            diagram = np.delete( diagram , np.argmax(diagram[:,1]) , axis = 0 )
-
+    if epsilon is not None:
         # still alive at epsilon: the death is only known to be at or after it
-        diagram[np.isinf(diagram[:,1]),1] = epsilon
+        for diagram in (H0,H1):
+            diagram[np.isinf(diagram[:,1]),1] = epsilon
 
-        diagrams.append(diagram)
-
-    return diagrams[0],diagrams[1]
+    return H0,H1
 
 
 DAY_MS = 24 * 60 * 60 * 1000

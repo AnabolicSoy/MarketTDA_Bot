@@ -1,5 +1,6 @@
 import threading
 import time
+import gudhi as gd
 import numpy as np
 import pytest
 
@@ -56,6 +57,19 @@ def test_default_threshold_matches_full_complex():
     cloud = np.random.default_rng(0).normal(size=(40, 3))
     for auto, full in zip(tpm.computePersistence(cloud), tpm.computePersistence(cloud, 100.0)):
         assert np.sort(auto, axis=0) == pytest.approx(np.sort(full, axis=0))
+
+
+@pytest.mark.parametrize("cloud", [np.random.default_rng(1).normal(size=(40, 8)),               # like the indicators of a period
+                                   np.random.default_rng(2).integers(0, 4, (40, 2)).astype(float)])  # repeated points and equal distances
+def test_diagrams_are_the_ones_of_the_complete_complex(cloud):
+    tree = gd.RipsComplex(points=cloud).create_simplex_tree(max_dimension=2)  # every edge and triangle, one by one
+    tree.compute_persistence(persistence_dim_max=True)
+    for dimension, diagram in enumerate(tpm.computePersistence(cloud)):
+        expected = tree.persistence_intervals_in_dimension(dimension)
+        expected = expected[np.isfinite(expected[:, 1]) & (expected[:, 1] > expected[:, 0])]  # born and dead at once: no information
+        diagram = diagram[diagram[:, 1] > diagram[:, 0]]
+        assert len(expected) > 0
+        assert np.array(sorted(diagram.tolist())) == pytest.approx(np.array(sorted(expected.tolist())))
 
 
 def test_deaths_beyond_epsilon_are_capped():
