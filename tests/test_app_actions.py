@@ -269,6 +269,19 @@ def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
     assert prediction_texts(oracle, "1d") == [" From : 2026-01-05 01:00 UTC (closed) ", " Range : 3.46 % (80% : 1.90 to 6.57) "]
 
 
+def test_range_of_a_running_hour_starts_at_what_already_happened(oracle, monkeypatch):
+    last_open = 1_767_571_200_000  # 05/01/2026 00:00 UTC
+    store_1h_candles(oracle, last_open)
+    fake_predictions(oracle, monkeypatch, 101, 100, 100.456)
+    quarters = [["1", "101", "100", "101", "1", 1, "1", last_open + HOUR + i * HOUR // 4] for i in range(2)]  # 1 % in half an hour, at the top
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[:2] == [" Candle : 2026-01-05 01:00 UTC (closed) ", " Range : 1.30 % (80% : 1.00 to 1.67) "]
+    assert prediction_texts(oracle, "15m")[1] == " Range : 0.46 % (80% : 0.25 to 0.87) "  # nothing is known about these two yet
+    assert prediction_texts(oracle, "1d")[1] == " Range : 3.46 % (80% : 1.90 to 6.57) "
+
+
 def test_next_24_hours_are_over_only_after_24_hours(oracle, monkeypatch):
     store_1h_candles(oracle, int(time.time() * 1000) // HOUR * HOUR - 23 * HOUR)
     fake_predictions(oracle, monkeypatch, 101, 100)

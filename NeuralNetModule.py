@@ -533,6 +533,43 @@ def PredictNextDay():
     return max( 100.0 , float( predict(table[-1:])[0] ) )   ## the high is never below the low
 
 
+# the next 1h candle is usually already running , its closed 15m candles say part of its range
+# number of closed candles : weights of the range predicted without them , of the range that already happened
+# and of the distance from the price to the nearest end of that range ( all in % )
+# first the weights for the range of the whole hour , then for the limit that 8 in 10 hours do not pass ( 75% to 83% in each year since 2019 )
+# least absolute error on 54004 hours until 2025 , in 2026 the error is 16.1% , 35.5% and 69.5% lower than without the closed candles
+
+runningHourWeights = {
+    1 : [ ( 0.53 , 0.90 , -0.36 ) , ( 0.79 , 1.16 , -0.47 ) ] ,
+    2 : [ ( 0.33 , 0.97 , -0.53 ) , ( 0.51 , 1.16 , -0.59 ) ] ,
+    3 : [ ( 0.13 , 1.05 , -0.76 ) , ( 0.28 , 1.16 , -0.86 ) ] ,
+    4 : [ ( 0 , 1 , 0 ) , ( 0 , 1 , 0 ) ] ,     ## the hour is over , the 1h candles are old
+}
+
+
+# DHL : range predicted for the next 1h candle without its closed 15m candles
+# returns the range that already happened , the prediction with it and that limit ( DHL ) , None if none of them closed
+
+def PredictRunningHour(DHL):
+
+    hourOpen = NextOpenTime('1h')
+
+    closed = [ [ float(x) for x in prices ] for openTime,*prices in dsh.GetDataArray_SQL('rawData_15m_s','openTime,high,low,close')
+               if hourOpen <= openTime < hourOpen + dsh.INTERVAL_MS['1h'] ]
+
+    if len(closed) == 0:
+        return None
+
+    high,low,close = max( x[0] for x in closed ),min( x[1] for x in closed ),closed[-1][2]
+
+    happened = ( high / low - 1 ) * 100
+    distance = ( min( high / close , close / low ) - 1 ) * 100
+
+    predicted,limit = [ max( happened , a * ( DHL - 100 ) + b * happened + c * distance ) for a,b,c in runningHourWeights[len(closed)] ]
+
+    return [ 100 + x for x in (happened,predicted,limit) ]
+
+
 # compares the model on the test part with "no change" and a linear regression on the same inputs
 # DP  : close as a percentage of the previous close , no change = 100
 # DHL : high as a percentage of the low             , no change = same value as the current candle

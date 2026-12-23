@@ -334,6 +334,54 @@ def test_next_day_rejects_processed_data_older_than_the_candles():
         nnm.PredictNextDay()
 
 
+# ---- PredictRunningHour
+
+def running_hour(*candles):
+    """One 1h candle at 00:00, so the predicted one starts at 01:00, and the closed 15m candles ( high, low, close ) from there on.
+    The hour before has other prices. All of them are stored as text, as Binance sends them."""
+    fill("rawData_1h_s", [[1] * 7 + [0]])
+    fill("rawData_15m_s", [["1", str(high), str(low), str(close), "1", 1, "1", i * 900_000]
+                           for i, (high, low, close) in enumerate([(300, 100, 200)] * 4 + list(candles))])
+
+
+def test_hour_that_is_not_running_yet_has_nothing_to_add():
+    running_hour()
+    assert nnm.PredictRunningHour(101) is None
+
+
+def test_running_hour_joins_the_prediction_with_what_already_happened():
+    running_hour((101, 100.2, 100.4), (100.9, 100, 100.8))  # a range of 1 % so far, with the price 0.1984 % below its top
+    low, predicted, high = nnm.PredictRunningHour(102)
+    assert low == pytest.approx(101)
+    assert predicted == pytest.approx(100 + 0.33 * 2 + 0.97 * 1 - 0.53 * 0.1984, abs=1e-4)
+    assert high == pytest.approx(100 + 0.51 * 2 + 1.16 * 1 - 0.59 * 0.1984, abs=1e-4)
+
+
+@pytest.mark.parametrize("closed", [1, 2, 3])
+def test_running_hour_is_never_below_what_already_happened(closed):
+    running_hour(*[(102, 100, 101)] * closed)
+    low, predicted, high = nnm.PredictRunningHour(100.2)  # less than the 2 % that already happened
+    assert low == pytest.approx(102)
+    assert low <= predicted <= high
+
+
+@pytest.mark.parametrize("closed", [1, 2, 3])
+def test_running_hour_grows_more_with_the_price_next_to_the_end_of_its_range(closed):
+    def predict(price):
+        running_hour(*[(101, 100, price)] * closed)
+        return nnm.PredictRunningHour(101)
+
+    _, middle, middle_high = predict(100.5)
+    for price in (101, 100):
+        _, predicted, high = predict(price)
+        assert predicted > middle and high > middle_high
+
+
+def test_running_hour_ignores_the_candles_of_other_hours():
+    running_hour(*[(101, 100, 100.5)] * 4, (300, 100, 200))  # the hour is over and the 1h candles are old, its range is known
+    assert nnm.PredictRunningHour(105) == pytest.approx([101] * 3)
+
+
 # ---- ReportModel
 
 def test_report_shows_the_evaluation_and_the_prediction(capsys):
