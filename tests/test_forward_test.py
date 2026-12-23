@@ -35,7 +35,7 @@ def pair(returns, *positionsBySeed):
 
 
 # ---- the plan, fixed on 2026-12-23
-# If one of these two fails, the code no longer runs that plan: run the forward test from commit 478b289 instead
+# If one of these fails, the code no longer runs that plan: run the forward test from the tag forward-test-plan instead
 
 def test_the_plan_is_the_one_that_was_fixed():
     assert fwd.CANDIDATES == ("XRPUSDT", "ADAUSDT", "DOGEUSDT")
@@ -53,6 +53,14 @@ def test_the_networks_still_get_the_inputs_of_the_plan():
         101.018074, 100.012511, 100.497764, 99.4966472, 136.465081,
         101.007832, 1.24313183, 1.00210629, 99.9900831, 141.176358,
         0.999994146, 2.69350571, 3.0814172, 3.22176306], rtol=1e-7)
+
+
+def test_the_networks_still_train_as_in_the_plan():
+    samples = bt.buildSamples(candles(900, momentum=-0.8), "1h")
+    networks = bt.SeedNetworks(28, bt.Settings(seeds=2, maxEpochs=3))  # few epochs, so rounding does not add up
+    predicted = networks.fitPredict(samples.features[:800], samples.targets[:800], samples.features[800:])
+    np.testing.assert_allclose(predicted[:, :4], [[-0.000300917, 0.000405004, 0.000381003, 0.00072984],
+                                                  [-0.0023584, 0.000437916, 0.00152846, -0.00306901]], rtol=1e-3)
 
 
 # ---- one pair
@@ -116,11 +124,23 @@ def test_random_entries_of_the_portfolio_are_simultaneous_like_its_real_trades(p
 
 # ---- skill and verdict
 
-def test_predictions_are_compared_with_themselves_moved_to_every_other_moment():
+def test_the_correlation_is_the_mean_of_the_pairs():
     rng = np.random.default_rng(1)
-    predicted, returns = rng.normal(size=50), rng.normal(size=50)
-    expected = [np.corrcoef(np.roll(predicted, shift), returns)[0, 1] for shift in range(50)]
-    np.testing.assert_allclose(fwd.shiftedCorrelations(predicted, returns), expected)
+    predictions, returns = rng.normal(size=(2, 50)), rng.normal(size=(2, 50))
+    expected = np.mean([np.corrcoef(x, y)[0, 1] for x, y in zip(predictions, returns)])
+    assert fwd.skill(predictions, returns)[0] == pytest.approx(expected)
+
+
+def test_knowing_which_hours_are_volatile_is_not_skill():
+    # The predictions are larger when the price moves more, but right about the direction only by chance
+    rng = np.random.default_rng(2)
+    pValues = []
+    for _ in range(400):
+        volatility = np.exp(rng.normal(0, 1, 500))
+        moves = volatility * rng.normal(size=500)  # the two pairs move together
+        predicted = volatility * rng.normal(size=500)
+        pValues.append(fwd.skill([predicted, predicted], [moves, moves])[1])
+    assert np.mean(np.array(pValues) < 0.05) < 0.08
 
 
 def test_a_network_that_always_says_the_same_has_no_skill(plan):
@@ -147,6 +167,7 @@ def test_skill_is_told_from_luck(plan, skill, expected):
     ({"trades": 29}, "trades"),
     ({"skillPValue": 0.05}, "luck"),
     ({"netReturn": 0.0}, "no money"),
+    ({"skillPValue": np.nan}, "luck"),
 ])
 def test_a_signal_needs_skill_and_profit(change, reason):
     hasSignal, reasons = fwd.verdict([{"trades": 30, "skillPValue": 0.049, "netReturn": 0.01, **change}] * 3)
@@ -201,12 +222,23 @@ def test_a_pair_that_stopped_trading_is_not_ignored(market):
         fwd.main()
 
 
-def test_a_candle_missing_in_one_pair_is_left_out_of_all(market):
+def test_a_candle_missing_in_one_candidate_is_left_out_of_both(market):
     del market["rows"]["ADAUSDT"][900]
-    downloaded = fwd.downloadCandles(1499 * HOUR_MS)
-    times = [[row[7] // HOUR_MS for row in rows] for rows in downloaded.values()]
-    assert times[0] == times[1] == times[2]
+    times = [[row[7] // HOUR_MS for row in rows] for rows in fwd.downloadCandidates(1499 * HOUR_MS).values()]
+    assert times[0] == times[1]
     assert 900 not in times[0] and {899, 901, 1499} <= set(times[0])
+
+
+def test_a_pair_shown_for_comparison_can_not_stop_or_change_the_verdict(market, capsys):
+    market["now"] = 1650 * HOUR_MS
+    fwd.main()
+    complete = capsys.readouterr().out
+    market["rows"]["BTCUSDT"] = market["rows"]["BTCUSDT"][:1200]
+    fwd.main()
+    out = capsys.readouterr().out
+    assert "BTCUSDT is left out of the comparison" in out
+    judged = [[line for line in text.splitlines() if line.startswith(("Together", "Luck", "Verdict"))] for text in (complete, out)]
+    assert len(judged[0]) == 3 and judged[0] == judged[1]
 
 
 def test_candles_of_any_pair_can_be_downloaded(monkeypatch):

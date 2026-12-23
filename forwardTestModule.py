@@ -1,27 +1,32 @@
-"""Tests the strategy of backtestModule on candles that did not exist when the test was fixed.
+"""Tests the strategy of backtestModule on candles that no backtest had used when the test was fixed.
 
     python forwardTestModule.py
 
 The backtests of December 2026 found a weak signal that was gone by the end of 2021, and that lasted
 longest in XRP, ADA and DOGE. Only new candles can tell whether it is back, and only if nothing is
 tuned on them: the plan below was fixed on 2026-12-23. Changing it after seeing results makes them
-worthless. If the tests say that the code no longer runs that plan, run this from commit 478b289.
+worthless. The plan is kept in the tag forward-test-plan: run it from there, the code may have moved on.
 
 XRP, ADA and DOGE are judged together, as one portfolio, so there is a single verdict. It comes when
 the period is over and is the same whenever it is asked for; until then the numbers are provisional.
 The other pairs are only shown for comparison.
 
-There is a signal if the predictions are better than luck and make money after fees. Tried on past
-half-years, one starting every week, this rule finds the signal in 43 of the 57 between June 2020 and
-the end of 2021, which overlap, and in 1 of the 233 since. Without any skill it says yes about 3 times
-in 100. The rule of backtestModule also has to beat buy and hold: it would say no even to the half-year
-from 2020-12-22, when this test makes 154% and holding the three pairs 1439%.
+There is a signal if the predictions are better than luck and make money after fees, with at least 30
+trades. Luck is a network that knows how much each hour moves but not the direction. Tried on past
+half-years, one starting every week, this rule finds the signal in 37 of the 57 between June 2020 and
+the end of 2021, which overlap, and in none of the 233 since. Without any skill it says yes about 1
+time in 100. Beating buy and hold, which backtestModule asks for, is not required: with it none of
+those 57 would pass.
+
+A quiet market gives few trades. The answer is then no, because there was nothing to earn, and not
+because the networks were proven wrong. As in backtestModule, slippage is not included.
 
 The candles come from the public Binance endpoint and are not stored. Nothing here sends orders or
 needs exchange keys.
 """
 
 import os
+from math import erfc, sqrt
 
 import numpy as np
 
@@ -50,15 +55,16 @@ CANDLES_PER_YEAR = 365 * 24
 
 ## Data ---------------------------------------------------------------------------------------
 
-def downloadCandles(lastOpenTime):
-    """Candles of each pair until lastOpenTime, only the ones that all of them have."""
-    rowsByPair = {}
-    for symbol in CANDIDATES + CONTROLS:
-        rows = dsh.FetchCandles("1h", START - (TRAIN_CANDLES + SPARE_CANDLES) * HOUR_MS, lastOpenTime, True, symbol)
-        if not rows or lastOpenTime - rows[-1][7] > bt.DAY_MS:
-            raise ValueError(f"{symbol} has no recent candles, the test can not go on as planned")
-        rowsByPair[symbol] = rows
+def downloadCandles(symbol, lastOpenTime):
+    rows = dsh.FetchCandles("1h", START - (TRAIN_CANDLES + SPARE_CANDLES) * HOUR_MS, lastOpenTime, True, symbol)
+    if not rows or lastOpenTime - rows[-1][7] > bt.DAY_MS:
+        raise ValueError(f"{symbol} has no recent candles, the test can not go on as planned")
+    return rows
 
+
+def downloadCandidates(lastOpenTime):
+    """Candles of the candidates, only the ones that all of them have: they are one portfolio."""
+    rowsByPair = {symbol: downloadCandles(symbol, lastOpenTime) for symbol in CANDIDATES}
     common = set.intersection(*({row[7] for row in rows} for rows in rowsByPair.values()))
     return {symbol: [row for row in rows if row[7] in common] for symbol, rows in rowsByPair.items()}
 
@@ -84,20 +90,23 @@ def tradePair(rows, networks):
     return bt.runWindows(rows, samples, forwardWindows(rows, len(samples.features)), SETTINGS, networks)
 
 
-def shiftedCorrelations(predictions, returns):
-    """Correlation of the returns with the predictions moved by 0, 1, 2... candles, in a circle."""
-    if np.ptp(predictions) == 0:
-        return np.zeros(len(returns))
-    x, y = ((values - values.mean()) / values.std() for values in (predictions, returns))
-    return np.fft.irfft(np.conj(np.fft.rfft(x)) * np.fft.rfft(y), n=len(y)) / len(y)
+def skill(predictions, returns):
+    """(correlation between them, mean of the pairs; how often luck does as well). One series per pair in each.
+
+    Luck keeps the size of every prediction and return and draws the direction of each hour, the same for
+    all pairs because they rise and fall together. Volatile hours would otherwise pass for skill: there
+    both the predictions and the returns are larger.
+    """
+    def standard(values):
+        return (values - values.mean()) / values.std() if np.ptp(values) != 0 else np.zeros(len(values))
+
+    parts = np.mean([standard(x) * standard(y) for x, y in zip(predictions, returns)], axis=0)  # of each hour
+    spread = sqrt((parts ** 2).sum())
+    return parts.mean(), erfc(parts.sum() / spread / sqrt(2)) / 2 if spread != 0 else 1.0
 
 
 def portfolio(results):
-    """The same capital in each pair, never moved between them. One run per seed, as backtestModule gives them.
-
-    skillPValue is how often luck predicts as well: the share of the moments to which the predictions of
-    all pairs can be moved, by the same time, where they fit the returns at least as well as in their own.
-    """
+    """The same capital in each pair, never moved between them. One run per seed, as backtestModule gives them."""
     returns = [result["returns"] for result in results]
 
     def equityOf(positionsByPair):
@@ -114,14 +123,13 @@ def portfolio(results):
             return equityOf([np.roll(held, shift) for held in positions])
 
         metrics = bt.equityMetrics(equityOf(positions), CANDLES_PER_YEAR)
-        correlations = np.mean([shiftedCorrelations(run["predictions"], change)
-                                for run, change in zip(pairRuns, returns)], axis=0)
+        correlation, skillPValue = skill([run["predictions"] for run in pairRuns], returns)
         runs.append({
             **metrics,
             **bt.compareWithRandom(metrics["equity"], randomEquity, SETTINGS.randomRuns),
             "trades": sum(run["trades"] for run in pairRuns),
-            "correlation": correlations[0],
-            "skillPValue": np.mean(correlations >= correlations[0]),
+            "correlation": correlation,
+            "skillPValue": skillPValue,
         })
 
     always = [np.ones(len(change), bool) for change in returns]
@@ -133,12 +141,12 @@ def verdict(runs):
     """(is there a signal worth pursuing, reasons against it), judged by the medians of the seeds."""
     netReturn, trades, pValue = (np.median([run[key] for run in runs])
                                  for key in ("netReturn", "trades", "skillPValue"))
-    reasons = []
-    if trades < bt.MIN_TRADES:
+    reasons = []  # a value that is not a number fails too
+    if not trades >= bt.MIN_TRADES:
         reasons.append(f"{trades:.0f} trades are too few to judge")
-    if pValue >= 0.05:
+    if not pValue < 0.05:
         reasons.append("its predictions are no better than luck")
-    if netReturn <= 0:
+    if not netReturn > 0:
         reasons.append("it makes no money after fees")
     return not reasons, reasons
 
@@ -167,7 +175,8 @@ def printReport(results, judged, finished):
     printRow("Together", judged)
     print("For comparison, not judged:")
     for symbol in CONTROLS:
-        printRow(symbol, results[symbol])
+        if symbol in results:
+            printRow(symbol, results[symbol])
 
     luck = np.median([run["skillPValue"] for run in judged["runs"]])
     print(f"\nLuck does as well as the predictions judged together {luck:.1%} of the time, "
@@ -181,13 +190,19 @@ def printReport(results, judged, finished):
 
 def main():
     now = dsh.GetBinance("/time", None, True)["serverTime"]
-    rowsByPair = downloadCandles(min(now, END) - HOUR_MS)  # closed candles only, and none after the period
-
+    lastOpenTime = min(now, END) - HOUR_MS  # closed candles only, and none after the period
+    rowsByPair = downloadCandidates(lastOpenTime)
     networks = newNetworks(rowsByPair[CANDIDATES[0]])
     results = {}
     for symbol, rows in rowsByPair.items():
         print(f"{symbol}: training and trading")
         results[symbol] = tradePair(rows, networks)
+    for symbol in CONTROLS:
+        try:
+            print(f"{symbol}: training and trading")
+            results[symbol] = tradePair(downloadCandles(symbol, lastOpenTime), networks)
+        except Exception as error:  # whatever it is, a pair that is not judged must not stop the verdict
+            print(f"{symbol} is left out of the comparison: {error}")
     judged = portfolio([results[symbol] for symbol in CANDIDATES])
     printReport(results, judged, finished=now >= END)
 
