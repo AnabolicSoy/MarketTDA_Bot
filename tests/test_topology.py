@@ -1,3 +1,4 @@
+import threading
 import numpy as np
 import pytest
 
@@ -137,3 +138,31 @@ def test_distance_is_zero_only_if_the_period_repeats():
     same, larger = tpm.computePeriodDistances(times, np.vstack([day, day, wilder]), MIN15, DAY)
     assert same[2:] == pytest.approx([0] * 6)
     assert min(larger[2:]) > 0.05
+
+
+def test_periods_are_computed_at_the_same_time(monkeypatch):
+    # The distances are most of the time of "Clear and Process Raw Data"
+    both = threading.Barrier(2, timeout=5)  # breaks if one day has to wait for the other to end
+    distance = tpm.computePersistenceDistance
+
+    def wait_for_the_other_day(*diagrams):
+        both.wait()
+        return distance(*diagrams)
+
+    times = np.arange(3 * 96) * MIN15
+    expected = tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)
+    monkeypatch.setattr(tpm, "THREADS", 2)
+    monkeypatch.setattr(tpm, "computePersistenceDistance", wait_for_the_other_day)
+    assert tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY) == expected
+    assert len(expected) == 2
+
+
+def test_error_in_one_period_reaches_the_caller(monkeypatch):
+    # Without it, the rows of that period would be missing with no warning
+    def fail(*clouds):
+        raise ArithmeticError("no diagram")
+
+    monkeypatch.setattr(tpm, "computeCloudDistances", fail)
+    times = np.arange(3 * 96) * MIN15
+    with pytest.raises(ArithmeticError):
+        tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)

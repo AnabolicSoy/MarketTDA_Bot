@@ -1,5 +1,8 @@
 
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import gudhi as gd
 import numpy as np
 import pylab as pl
@@ -82,6 +85,30 @@ def periodStart(time,periodMs):
     return time - (time - 4 * DAY_MS) % periodMs
 
 
+THREADS = min( 8 , os.cpu_count() or 1 )   # gudhi and POT let the other threads run while they compute
+
+
+# distances between the diagrams of two clouds in a row : [ B_H0,W1_H0,W2_H0, B_H1,W1_H1,W2_H1 ]
+
+def computeCloudDistances(previous,current):
+
+    # both clouds share one scale: the volume does not dominate, a calmer or wilder period
+    # still shows as a difference, and nothing after the period is used
+    std = np.vstack([previous,current]).std(axis = 0)
+    std[std == 0] = 1
+
+    previousDiagrams = computePersistence( previous / std )
+    currentDiagrams = computePersistence( current / std )
+
+    row = []
+
+    for dimension in (0,1):
+        W1,W2,B = computePersistenceDistance( previousDiagrams[dimension] , currentDiagrams[dimension] )
+        row += [ float(B) , float(W1) , float(W2) ]
+
+    return row
+
+
 # distance between the diagrams of each period and the one right before it
 # openTimes  : open time of each candle, UTC ms
 # indicators : one row per candle, each candle is one point of the cloud
@@ -100,32 +127,12 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs):
     clouds = { start : indicators[rows] for start,rows in candles.items()
                if len(rows) == periodMs // candleMs and np.isfinite(indicators[rows]).all() }
 
-    output = []
+    starts = [ start for start in clouds if start - periodMs in clouds ]
 
-    for start in clouds:
+    with ThreadPoolExecutor(THREADS) as pool:
+        distances = pool.map( computeCloudDistances , [ clouds[start - periodMs] for start in starts ] , [ clouds[start] for start in starts ] )
 
-        if start - periodMs not in clouds:
-            continue
-
-        # both clouds share one scale: the volume does not dominate, a calmer or wilder period
-        # still shows as a difference, and nothing after the period is used
-        previous,current = clouds[start - periodMs],clouds[start]
-        both = np.vstack([previous,current])
-        std = both.std(axis = 0)
-        std[std == 0] = 1
-
-        previousDiagrams = computePersistence( previous / std )
-        currentDiagrams = computePersistence( current / std )
-
-        row = [ start , start + periodMs ]
-
-        for dimension in (0,1):
-            W1,W2,B = computePersistenceDistance( previousDiagrams[dimension] , currentDiagrams[dimension] )
-            row += [ float(B) , float(W1) , float(W2) ]
-
-        output.append(row)
-
-    return output
+        return [ [ start , start + periodMs ] + row for start,row in zip(starts,distances) ]
 
 
 
