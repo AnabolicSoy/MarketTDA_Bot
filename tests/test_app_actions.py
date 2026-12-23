@@ -91,6 +91,22 @@ def test_failed_import_leaves_the_window_usable(oracle, monkeypatch):
     assert "Downloading" not in oracle.lb_lastUpdate[1].text
 
 
+@pytest.mark.parametrize("error", [None, ConnectionError("no network")])
+def test_import_puts_the_progress_hook_back(oracle, monkeypatch, error):
+    # Left in place, it would write to the window during any later download that does not come from it
+    before = oracle.dsh.onPage
+
+    def download():
+        if error:
+            raise error
+
+    try:
+        run_import(oracle, monkeypatch, download)
+    except ConnectionError:
+        pass
+    assert oracle.dsh.onPage is before
+
+
 def test_closing_the_window_stops_the_import(oracle, monkeypatch):
     stored = []
 

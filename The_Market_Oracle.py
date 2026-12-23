@@ -39,6 +39,7 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
         if closeRequested:
             raise SystemExit  # ends the program, nothing was stored yet
 
+    previousOnPage = dsh.onPage
     dsh.onPage = ShowProgress
     rootUI.protocol("WM_DELETE_WINDOW", lambda: closeRequested.append(True))
     uih.setButtonState(rootUI,"disabled")
@@ -46,6 +47,7 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
     try:
         importFunction(SelectedDays(), intervals, True)
     finally:
+        dsh.onPage = previousOnPage
         rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
         uih.setButtonState(rootUI,"normal")
         UpdateUI() # Run Import
