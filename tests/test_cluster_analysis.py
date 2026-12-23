@@ -4,6 +4,7 @@ import shutil
 import numpy as np
 import openpyxl
 import pytest
+from threadpoolctl import threadpool_info, threadpool_limits
 
 import clusterAnalysisModule as cam
 import dataSourceHandler as dsh
@@ -29,6 +30,12 @@ def test_number_of_clusters_is_found_from_the_data():
     for i in range(3):
         assert set(labels[i::3]) == {labels[i]}
     assert len(set(labels[:3])) == 3
+
+
+def test_finding_the_clusters_does_not_leave_the_app_with_one_thread():
+    with threadpool_limits(2):
+        cam.FitClusters(blobs(90, THREE))
+        assert {library["num_threads"] for library in threadpool_info()} == {2}
 
 
 @pytest.mark.parametrize("sizes", [(20, 40, 60), (60, 20, 40), (40, 60, 20)])

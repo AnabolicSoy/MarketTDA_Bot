@@ -1,5 +1,6 @@
 import argparse
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from openpyxl import Workbook
@@ -7,7 +8,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from scipy.stats import t as studentT
 from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score
+from sklearn.metrics import pairwise_distances, silhouette_score
 from threadpoolctl import threadpool_limits
 
 import dataProcessingModule as dpm
@@ -46,19 +47,16 @@ def FitClusters(data): # number of clusters : the one with the best silhouette
     model = {'low': low, 'high': high, 'mean': limited.mean(axis=0), 'std': std}
     points = _normalize(model, data)
 
-    bestScore = -np.inf
+    # each fit in one thread : on data this small, several threads in the same fit are much slower
+    with threadpool_limits(1), ThreadPoolExecutor(initializer=threadpool_limits, initargs=(1,)) as pool:
+        fits = list(pool.map(lambda count: KMeans(count, n_init=10, random_state=0).fit(points), range(2, MAX_CLUSTERS + 1)))
 
-    for count in range(2, MAX_CLUSTERS + 1):
+    sample = np.random.RandomState(0).permutation(len(points))[:SILHOUETTE_SAMPLE]
+    distances = pairwise_distances(points[sample])   # most of the work of the scores, the same for all of them
 
-        with threadpool_limits(1):   # several threads are much slower on data this small
-            kmeans = KMeans(count, n_init=10, random_state=0).fit(points)
-
-        score = silhouette_score(points, kmeans.labels_, sample_size=min(SILHOUETTE_SAMPLE, len(points)), random_state=0)
-
-        if score > bestScore:
-            bestScore = score
-            bySize = np.argsort(-np.bincount(kmeans.labels_), kind='stable')   # cluster 0 is the largest, or a few new candles could swap the numbers
-            model['centroids'] = kmeans.cluster_centers_[bySize]
+    best = max(fits, key=lambda kmeans: silhouette_score(distances, kmeans.labels_[sample], metric='precomputed'))
+    bySize = np.argsort(-np.bincount(best.labels_), kind='stable')   # cluster 0 is the largest, or a few new candles could swap the numbers
+    model['centroids'] = best.cluster_centers_[bySize]
 
     return model # Fit Clusters
 
