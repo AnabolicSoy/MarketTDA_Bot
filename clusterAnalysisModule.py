@@ -51,7 +51,8 @@ def FitClusters(data): # number of clusters : the one with the best silhouette
 
         if score > bestScore:
             bestScore = score
-            model['centroids'] = kmeans.cluster_centers_
+            bySize = np.argsort(-np.bincount(kmeans.labels_), kind='stable')   # cluster 0 is the largest, or a few new candles could swap the numbers
+            model['centroids'] = kmeans.cluster_centers_[bySize]
 
     return model # Fit Clusters
 

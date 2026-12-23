@@ -30,6 +30,14 @@ def test_number_of_clusters_is_found_from_the_data():
     assert len(set(labels[:3])) == 3
 
 
+@pytest.mark.parametrize("sizes", [(20, 40, 60), (60, 20, 40), (40, 60, 20)])
+def test_clusters_are_numbered_from_the_largest_to_the_smallest(sizes):
+    # With any other order a few new candles are enough to swap the numbers
+    data = np.vstack([blobs(size, [center]) for size, center in zip(sizes, THREE)])
+    labels = cam.AssignClusters(cam.FitClusters(data), data)
+    assert np.bincount(labels).tolist() == [60, 40, 20]
+
+
 def test_new_candles_get_the_nearest_cluster():
     data = blobs(90, THREE)
     model = cam.FitClusters(data)
