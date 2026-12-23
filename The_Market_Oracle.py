@@ -204,6 +204,20 @@ def ProcessAllData():
 RANGE_MODELS = { '1d' : None , '1h' : 'DHL_1h_V' , '15m' : 'DHL_15m_V' }   # trained models in NN , None : simple formula, there are too few daily candles for a network
 
 
+RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 72% to 87% in each year since 2019 )
+
+
+def RangeText(DHL): # None : too few candles for the prediction
+
+    if DHL is None:
+        return "not enough candles"
+
+    candleRange = DHL - 100   # high above the low
+    low,high = [ candleRange * x for x in RANGE_MARGIN ]
+
+    return f"{candleRange:.2f} % (80% : {low:.2f} to {high:.2f})"
+
+
 def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # only 1h has a line for the price
 
     texts = [ f" Candle : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
@@ -237,8 +251,6 @@ def PredictCandle(): # next candle of each interval
 
         DHL = nnm.PredictNextRange(interval) if model is None else nnm.PredictNextCandle(model)["DHL"]
 
-        candleRange = "not enough candles" if DHL is None else f"{DHL - 100:.2f} %"   # high above the low
-
         priceChange = "---"
 
         if interval == '1h': # DP_1h has more error than "the price does not change"
@@ -248,7 +260,7 @@ def PredictCandle(): # next candle of each interval
 
         closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
 
-        predictions[interval] = ( nnm.FormatTime(openTime) + (" (closed)" if closed else "") , candleRange , priceChange )
+        predictions[interval] = ( nnm.FormatTime(openTime) + (" (closed)" if closed else "") , RangeText(DHL) , priceChange )
 
     for interval,texts in predictions.items(): # only after all of them worked
         ShowPrediction(interval,*texts)

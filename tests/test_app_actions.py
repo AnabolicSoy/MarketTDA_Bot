@@ -226,6 +226,7 @@ def prediction_texts(oracle, interval="1h"):
 
 
 HOUR = 3_600_000
+RANGE_TEXT = r" Range : \d+\.\d\d % \(80% : \d+\.\d\d to \d+\.\d\d\) "
 NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- "]
 
 
@@ -253,13 +254,13 @@ def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
     oracle.PredictCandle()
     assert prediction_texts(oracle) == [
         " Candle : 2026-01-05 01:00 UTC (closed) ",
-        " Range : 1.23 % ",
+        " Range : 1.23 % (80% : 0.68 to 2.34) ",
         " Price change : -0.05 % (not reliable) ",
     ]
     # the 240 candles of 15 minutes start at 01/01/1970
-    assert prediction_texts(oracle, "15m") == [" Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.46 % "]
+    assert prediction_texts(oracle, "15m") == [" Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.46 % (80% : 0.25 to 0.87) "]
     # and the 60 daily candles too
-    assert prediction_texts(oracle, "1d") == [" Candle : 1970-03-02 00:00 UTC (closed) ", " Range : 3.46 % "]
+    assert prediction_texts(oracle, "1d") == [" Candle : 1970-03-02 00:00 UTC (closed) ", " Range : 3.46 % (80% : 1.90 to 6.57) "]
 
 
 def test_candle_that_is_still_open_is_not_marked_as_closed(oracle, monkeypatch):
@@ -301,8 +302,8 @@ def test_trained_models_of_the_project_predict_the_next_candle(oracle, project_m
     oracle.ProcessAllData()
     oracle.PredictCandle()
     _, candle_range, price = prediction_texts(oracle)
-    assert re.fullmatch(r" Range : \d+\.\d\d % ", candle_range)
-    assert re.fullmatch(r" Range : \d+\.\d\d % ", prediction_texts(oracle, "15m")[1])
+    assert re.fullmatch(RANGE_TEXT, candle_range)
+    assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, "15m")[1])
     assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", price)
 
 
@@ -322,7 +323,7 @@ def test_daily_range_is_predicted_from_the_stored_candles(oracle, project_models
     store_daily_candles(oracle, 50)  # as after importing "50 days", the first choice in the window
     oracle.ProcessAllData()
     oracle.PredictCandle()
-    assert re.fullmatch(r" Range : \d+\.\d\d % ", prediction_texts(oracle, "1d")[1])
+    assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, "1d")[1])
 
 
 def test_few_daily_candles_do_not_stop_the_other_predictions(oracle, project_models):
