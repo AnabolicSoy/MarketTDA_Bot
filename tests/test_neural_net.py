@@ -206,7 +206,7 @@ def test_prediction_rejects_processed_data_older_than_the_candles():
     create()
     nnm.TrainModel("m", 1, 32, 5)
     fill("proc_Ord0_Data_1h_s", rows[:-1])
-    with pytest.raises(ValueError, match="Process All Data"):
+    with pytest.raises(ValueError, match="Clear and Process Raw Data"):
         nnm.PredictNextCandle("m")
 
 

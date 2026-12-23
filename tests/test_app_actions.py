@@ -1,4 +1,6 @@
 import os
+import re
+import time
 from tkinter import messagebox
 
 import pytest
@@ -150,15 +152,108 @@ def button_commands(oracle, monkeypatch):
 
 
 def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button_commands):
-    oracle.uih.createUI("clear", "process", "add", *[None] * 6)
+    oracle.uih.createUI("clear", "process", "add", *[None] * 7)
     assert button_commands["Add Raw Data"] == "add"
     assert button_commands["Clear and Import Raw Data"] == "clear"
+
+
+def test_window_has_a_button_and_three_lines_for_the_prediction(oracle, button_commands):
+    labels = oracle.uih.createUI(*[None] * 9, "predict")[-1]
+    assert button_commands["Predict Next Candle"] == "predict"
+    assert len(labels) == 3
+
+
+def prediction_texts(oracle):
+    return [label.text for label in oracle.lb_prediction]
+
+
+HOUR = 3_600_000
+NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- "]
+
+
+def store_1h_candles(oracle, last_open, count=200):
+    first = last_open - (count - 1) * HOUR
+    candles = [row[:-1] + [first + row[-1]] for row in make_candles(count, HOUR, 2)]
+    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_1h_s", candles)
+
+
+def fake_predictions(oracle, monkeypatch, candle_range, price):
+    values = {"DHL_1h_V": {"DHL": candle_range}, "DP_1h": {"DP": price}}
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", values.__getitem__)
+
+
+def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
+    store_1h_candles(oracle, 1_767_571_200_000)  # 05/01/2026 00:00 UTC
+    fake_predictions(oracle, monkeypatch, 101.234, 99.951)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle) == [
+        " Candle : 2026-01-05 01:00 UTC (closed) ",
+        " Range : 1.23 % ",
+        " Price change : -0.05 % (not reliable) ",
+    ]
+
+
+def test_candle_that_is_still_open_is_not_marked_as_closed(oracle, monkeypatch):
+    store_1h_candles(oracle, int(time.time() * 1000) // HOUR * HOUR)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    assert "closed" not in oracle.lb_prediction[0].text
+
+
+def test_prediction_disappears_when_the_data_changes(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle) != NO_PREDICTION
+    run_import(oracle, monkeypatch, lambda: None)
+    assert prediction_texts(oracle) == NO_PREDICTION
+
+
+def test_failed_prediction_does_not_leave_the_previous_one(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+
+    def fail(name):
+        raise ValueError("not enough candles")
+
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", fail)
+    with pytest.raises(ValueError):
+        oracle.PredictCandle()
+    assert prediction_texts(oracle) == NO_PREDICTION
+
+
+@pytest.fixture
+def project_models(oracle, monkeypatch):
+    models = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "NN")
+    monkeypatch.setattr(oracle.nnm, "fileAdress", models + "/")
+
+
+def test_trained_models_of_the_project_predict_the_next_candle(oracle, project_models):
+    store_1h_candles(oracle, 1_767_571_200_000)
+    oracle.ProcessAllData()
+    oracle.PredictCandle()
+    _, candle_range, price = prediction_texts(oracle)
+    assert re.fullmatch(r" Range : \d+\.\d\d % ", candle_range)
+    assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", price)
+
+
+def test_prediction_names_the_button_to_press_when_the_data_is_not_processed(oracle, project_models):
+    store_1h_candles(oracle, 1_767_571_200_000)
+    with pytest.raises(ValueError, match="Clear and Process Raw Data"):
+        oracle.PredictCandle()
+
+
+def test_prediction_without_1h_candles_gives_the_reason(oracle, project_models):
+    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")  # "Add Raw Data" can import a single interval
+    oracle.ProcessAllData()
+    with pytest.raises(ValueError, match="not enough candles"):
+        oracle.PredictCandle()
 
 
 def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
-    root = oracle.uih.createUI(*[None] * 9)[0]
+    root = oracle.uih.createUI(*[None] * 10)[0]
     error = ConnectionError("no network")
     root.report_callback_exception(ConnectionError, error, None)  # what Tk calls when a button raises
     assert shown == ["ConnectionError: no network"]

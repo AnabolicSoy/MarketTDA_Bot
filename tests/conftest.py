@@ -99,6 +99,6 @@ def oracle(monkeypatch):
     # The window and its labels only exist when the app runs as a script
     monkeypatch.setattr(app, "rootUI", FakeWindow(), raising=False)
     monkeypatch.setattr(app.uih.ctk, "CTkButton", FakeButton)
-    for name in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount"):
+    for name in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount", "lb_prediction"):
         monkeypatch.setattr(app, name, [FakeLabel() for _ in range(3)], raising=False)
     return app

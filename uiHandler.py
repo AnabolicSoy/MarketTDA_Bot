@@ -25,7 +25,7 @@ def setButtonState(root, state): # "normal" or "disabled"
             widget.configure(state = state)
 
 
-def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3):
+def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3,_predict):
 
     root = ctk.CTk()
     root.report_callback_exception = showError
@@ -51,6 +51,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     btn_AddImportData = ctk.CTkButton(root,text = "Add Raw Data",command = _addRawData, width = 170, height = 32)
     btn_AddImportData.place(relx = 0.05, rely = 0.15)
+
+    btn_Predict = ctk.CTkButton(root,text = "Predict Next Candle",command = _predict, width = 170, height = 32)
+    btn_Predict.place(relx = 0.05, rely = 0.2)
 
 
 
@@ -115,6 +118,19 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
 
 
+    label_NextCandle = ctk.CTkLabel(root, text = " next 1h candle " , width = 256,height = 32)
+    label_NextCandle.place(relx = 0.60, rely = 0.24)
+
+    frame_Prediction = ctk.CTkFrame(root,width = 272,height = 120)
+    frame_Prediction.place(relx = 0.60,rely = 0.27)
+
+    label_Prediction = [ ctk.CTkLabel(frame_Prediction, text = "" , width = 256,height = 32) for _ in range(3) ]   # candle, range, price change
+
+    for label,rely in zip(label_Prediction,[0.15,0.40,0.65]):
+        label.place(relx = 0.0, rely = rely)
+
+
+
     label_LastDataUpdate = [label_LastDataUpdate_1d , label_LastDataUpdate_1h ,label_LastDataUpdate_15m ]
     label_RawDataCount = [label_RawDataCount_1d, label_RawDataCount_1h ,label_RawDataCount_15m ]
     label_ProcessedDataCount = [label_ProcessedDataCount_1d , label_ProcessedDataCount_1h ,label_ProcessedDataCount_15m ]
@@ -135,7 +151,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     root.resizable(False, False)
 
-    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount
+    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount , label_Prediction
 
 
 print(" > initialize UI Handler ")

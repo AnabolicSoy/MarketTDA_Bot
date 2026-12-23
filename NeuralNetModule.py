@@ -101,7 +101,7 @@ def LoadRangeTable(modelTimeInterval):
 
 def LoadTimeTable(modelTimeInterval):
 
-    nextOpen = np.array( [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ] )
+    nextOpen = np.array( [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ] , dtype = np.int64 )   ## also without candles
 
     hours = nextOpen // dsh.INTERVAL_MS['1h']
 
@@ -143,7 +143,7 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
         dataSet.append( np.array( dsh.GetDataArray_SQL( tableName , rawColumns if x == 'R' else '*' ) , dtype = float ) )   ## NULL becomes NaN
 
     if len( set( len(x) for x in dataSet ) ) != 1:
-        raise ValueError("length mismatch for data sets")
+        raise ValueError('length mismatch for data sets, run "Clear and Process Raw Data"')
 
     return np.hstack(dataSet)
 
@@ -383,6 +383,18 @@ def PredictSamples(name,X):
     return model.predict( ( X - norm['inputMean'] ) / norm['inputStd'] , verbose = 0 ) * norm['outputStd'] + norm['outputMean']
 
 
+# open time of the candle after the last one in the data base , ms UTC
+
+def NextOpenTime(modelTimeInterval):
+
+    return dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime')[-1][0] + dsh.INTERVAL_MS[modelTimeInterval]
+
+
+def FormatTime(openTime):
+
+    return datetime.fromtimestamp(openTime/1000,timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+
+
 # predicts the candle after the last one in the data base , returns { output name : value }
 
 def PredictNextCandle(name):
@@ -396,7 +408,7 @@ def PredictNextCandle(name):
     candleCount = len( dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'close' ) )
 
     if len(table) != candleCount:     ## otherwise an old candle would be taken as the latest one
-        raise ValueError("processed data does not match the candles, run Process All Data")
+        raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
 
     if len(table) <= metaData['regressionMod']:
         raise ValueError("not enough candles")
@@ -523,11 +535,7 @@ def ReportModel(name):
 
     prediction = PredictNextCandle(name)
 
-    interval = ReadMetaData(name)['modelTimeInerval']
-
-    nextOpen = dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime')[-1][0] + dsh.INTERVAL_MS[interval]
-
-    print(name, prediction, "for the candle of", datetime.fromtimestamp(nextOpen/1000,timezone.utc).strftime('%Y-%m-%d %H:%M UTC'))
+    print(name, prediction, "for the candle of", FormatTime( NextOpenTime( ReadMetaData(name)['modelTimeInerval'] ) ))
 
 
 if __name__ == "__main__":

@@ -164,6 +164,36 @@ def ProcessAllData():
 
     print("ProcessAllData --- End") # Process All Data
 
+
+def ShowPrediction(candle = "---",candleRange = "---",priceChange = "---"):
+
+    texts = [ f" Candle : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
+
+    for label,text in zip(lb_prediction,texts):
+        label.configure(text = text)
+
+
+def PredictCandle(): # next 1h candle, with the trained models in NN
+
+    print("PredictCandle --- Start")
+
+    ShowPrediction() # an error must not leave the previous prediction
+
+    candleRange = nnm.PredictNextCandle("DHL_1h_V")["DHL"] - 100   # high above the low
+    priceChange = nnm.PredictNextCandle("DP_1h")["DP"] - 100       # close against the previous close
+
+    openTime = nnm.NextOpenTime("1h")
+
+    closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS["1h"] # the stored candles are old
+
+    # DP_1h has more error than "the price does not change"
+    ShowPrediction(nnm.FormatTime(openTime) + (" (closed)" if closed else ""),
+                   f"{candleRange:.2f} %",
+                   f"{priceChange:+.2f} % (not reliable)")
+
+    print("PredictCandle --- End") # Predict Candle
+
+
 def PrintProcData():
 
     data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s")
@@ -200,7 +230,9 @@ def UpdateUI():
 
         lb_lastUpdate[x].configure(text = f" Last Data Update : {summary['lastUpdate'] or '---'} ")
         lb_rawCount[x].configure(text = f" Raw Data : {summary['rawCount']} candles ({summary['rawDays']:.1f} days) ")
-        lb_processedCount[x].configure(text = f" Processed Data : {summary['processedCount']} candles ({summary['processedDays']:.1f} days) ") # Update UI
+        lb_processedCount[x].configure(text = f" Processed Data : {summary['processedCount']} candles ({summary['processedDays']:.1f} days) ")
+
+    ShowPrediction() # the shown one belongs to the previous data # Update UI
 
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 
@@ -362,7 +394,7 @@ def DebugFunc_3():
 
 if __name__ == "__main__":
 
-    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3)
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle)
 
     baseAdress = os.getcwd()
 
