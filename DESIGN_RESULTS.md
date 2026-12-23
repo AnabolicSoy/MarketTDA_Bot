@@ -32,7 +32,7 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Fibers that follow a path and do not cross (the goal in the README) | 25 fibers over the base space, rebuilt every month from the last 180 days. Measures: the place of each candle on its path, its distance to it, its steps along it and what a loop in the base space adds | Such fibers exist: a path explains 39% of the spread of its fiber (21% by chance), and neighboring fibers run side by side in 85% of the points (34% by chance). But they say nothing about the next range or price |
 | Tangent space | Number of dimensions of the cloud around each candle | 6 to 10 out of 21, and fewer before large moves, but nothing beyond the formula |
 | Weighted point cloud | The last 24 candles, weighted by volume, and the 15m candles of the day, with the least traded ones entering the cloud later | Nothing |
-| Matrix operators | The three in `operatorAnalysis` | No relation with the direction. On the range, a gain of 0.5% in the test that validation does not confirm |
+| Matrix operators | The three in `operatorAnalysis`, and the six as drawn here and in `DataFlow.drawio`, which end in another vector (see question 3) | Nothing. On the range, those of the code gain 0.5% in the test, but validation does not confirm it |
 | The 4h scale | Clusters, transitions, price tags and correlations, on 20,423 candles from August 2017 to December 2026 | The same as on 1h: a calm and an agitated cluster in each space, and no direction. None of the 245 correlations with the next price change holds |
 | Binary Gene Code | A genetic search of the structure of the range network: its layers, neurons, activation and learning rate. One search for each year from 2021 to 2026, with 39 to 51 structures each | Nothing. The structures found have 0.8% to 1.5% less error in validation, but 0.24% more (-0.20% to +0.78%) in the year that follows. The limit seems to be the inputs, not the structure |
 
@@ -83,7 +83,8 @@ Everything is in the branch `rui-branch`:
 
 The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, fibers with a path, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale, genetic search, running hour and trading with the range forecast.
 
-## Two questions for you
+## Three questions for you
 
 1. `makerVolume_SOD`, in the three `secondOrderDelta` tables, is computed from the taker volume. Should it use the maker volume (`volume - takerVolume`)?
 2. In `DebugFunc_2`, the block "Correlation Past" pairs each operator with the price change of the next candle, not of a past one. Is the title wrong, or the calculation?
+3. In the drawings, the operators multiply (`D Open`, `D Close`). In `operatorAnalysis` they multiply (volume per trade, price change per trade). Which one is right? As drawn, every ratio is close to 1, so the state is almost `DVol` + `DTMR`, whatever the matrix. With 1 taken from each ratio the matrix does count, but the result is still nothing.
