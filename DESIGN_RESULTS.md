@@ -41,7 +41,7 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Idea | What was tested | Result |
 |---|---|---|
 | State clusters grouped into macro clusters by price change | Candles from 2017 to 2026, refitted as time advances, average of 30 random starts | 1h: the best group earns 0.02% per trade, before fees of 0.2%, and most of it before 2022. 1d: no better than chance |
-| Stability zone model | Distance in `S0` from each hour to the next one | It works: 18% less error than repeating the last distance. It tells how much the market will move, not in which direction |
+| Stability zone model | Distance in `S0` from each hour to the next one | It works: 13% to 15% less error than repeating the last distance. It tells how much the market will move, not in which direction |
 | Betti numbers of the 96 15m candles of each day | Same test as `K`, `K1` and `K2` | Nothing |
 | Network on 168 raw candles (page 2) | Curves and density maps of high, open, close and low, to predict the direction of the next hour and of the next 24 | It learns the training period (55% and 68% right) but not later candles (50.4% and 50.6% in the test) |
 
@@ -58,11 +58,19 @@ The design gives each hour the four 15m candles inside it. The distances between
 
 The formula was refitted as time advanced, always on earlier candles only. A second calculation, with other code and more candles, gave -1.13% on 1h and -1.74% on 1d. On 1h the error falls in every year. On 1d the gain is less regular: in the second calculation 2022 stays the same. The 1h network gains the same from these inputs: -1.07% (-1.23% to -0.91%) on 59,426 hours, and also in every year from 2020 to 2026. The program uses the network with them, `DHL_1h_Q`.
 
+They help more when the hour is already running, as it usually is when the program makes the prediction. With one, two or three of its 15m candles closed, the error in 2026 falls by 16%, 36% and 70%. The program joins them with the prediction of the network.
+
 On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
 
 ## Trading
 
 The backtest charges 0.1% to buy and 0.1% to sell. It finds no usable signal today in BTC on 1d, 1h or 15m, nor in six other coins on 1h. A weak one existed on 1h, and it was gone by the end of 2021. `forwardTestModule.py` repeats that strategy on XRP, ADA and DOGE with candles from 22 December 2026 on, which no test has used. Its verdict comes on 22 June 2027.
+
+The range forecast does not help to earn money either, nor to lower the risk. Three uses of it were tested on seven coins, with the rules fixed before:
+
+- **Investing less when the forecast is high:** the return falls more than the risk.
+- **Buying below the open:** no better than chance.
+- **Buying after a rise of half the predicted range:** it worked from 2020 to 2023, but not from 2024 to 2026.
 
 ## Where the code is
 
@@ -73,11 +81,7 @@ Everything is in the branch `rui-branch`:
 - `NeuralNetModule.py` and the folder `NN`: networks and range formula. The ranges of the 15m candles are the data type `Q`.
 - `backtestModule.py` and `forwardTestModule.py`: trading.
 
-The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, fibers with a path, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale and genetic search.
-
-## What is still missing
-
-The fiber bundle described in the README, with fibers that follow a traceable path and do not cross. The test above only asks whether the fiber over (`DOC`, `DHL`) adds information about the next candle, and it does not.
+The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, fibers with a path, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale, genetic search, running hour and trading with the range forecast.
 
 ## Two questions for you
 
