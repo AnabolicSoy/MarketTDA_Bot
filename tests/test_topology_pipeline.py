@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -72,6 +73,49 @@ def test_first_start_can_be_repeated_after_it_was_interrupted(oracle, tmp_path, 
     new = connect(tmp_path / "SQLite" / "market.db")
     assert set(new.execute(names)) == set(dsh.dataBase.execute(names))
     new.close()
+
+
+@pytest.fixture
+def new_database(oracle, tmp_path, monkeypatch):
+    (tmp_path / "SQLite").mkdir()
+    monkeypatch.setattr(oracle.dsh, "baseAdress", str(tmp_path))
+    oracle.dsh.startupSQLiteDataSources()
+    return tmp_path / "SQLite" / "market.db"
+
+
+@pytest.mark.parametrize("use", ["SELECT * FROM meta_PDD_1d", "UPDATE meta_PDD_1d SET dataCount=7"])
+def test_start_does_not_wait_for_a_program_that_is_using_the_database(oracle, new_database, monkeypatch, use):
+    connect = sqlite3.connect
+    with closing(connect(new_database, isolation_level=None)) as other:
+        other.execute("BEGIN")
+        other.execute(use).fetchall()
+        monkeypatch.setattr(oracle.dsh.sql, "connect", lambda path: connect(path, timeout=.1))
+        oracle.dsh.startupSQLiteDataSources()
+
+
+def test_interrupted_upgrade_keeps_the_old_tables_for_the_next_start(oracle, new_database, monkeypatch):
+    connect, opened = sqlite3.connect, []
+    columns = "SELECT name FROM pragma_table_info('persistenceDistance_1w')"
+    with closing(connect(new_database)) as old:
+        for period in ("1d", "1w"):
+            old.execute(f"DROP TABLE persistenceDistance_{period}")
+            old.execute(f"CREATE TABLE persistenceDistance_{period}(aproxBottleneckDistance)")
+
+    def connect_and_stop(path):  # as if the program was closed after deleting the last old table
+        connection = connect(path)
+        connection.set_authorizer(lambda action, name, *_: sqlite3.SQLITE_DENY if (action, name) == (sqlite3.SQLITE_CREATE_TABLE, "persistenceDistance_1w") else sqlite3.SQLITE_OK)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(oracle.dsh.sql, "connect", connect_and_stop)
+    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+        oracle.dsh.startupSQLiteDataSources()
+    opened[0].close()
+    monkeypatch.setattr(oracle.dsh.sql, "connect", connect)
+    with closing(connect(new_database)) as database:
+        assert database.execute(columns).fetchall() == [("aproxBottleneckDistance",)]
+        oracle.dsh.startupSQLiteDataSources()
+        assert ("periodStart",) in database.execute(columns).fetchall()
 
 
 # ---- model inputs

@@ -34,6 +34,11 @@ PERSISTENCE_COLUMNS = ("periodStart,periodEnd,"
     "aproxBottleneckDistance_H0,wassersteinDistance_1_H0,wassersteinDistance_2_H0,"
     "aproxBottleneckDistance_H1,wassersteinDistance_1_H1,wassersteinDistance_2_H1")
 
+def HasPeriodStart(cursor_,table): # also False if there is no such table
+
+    return "periodStart" in [ x[1] for x in cursor_.execute(f"PRAGMA table_info({table})").fetchall() ]
+
+
 # databases created before the topology was connected have these tables without times and with one homology dimension
 
 def UpgradePersistenceTables(cursor_):
@@ -42,7 +47,7 @@ def UpgradePersistenceTables(cursor_):
 
         table = f"persistenceDistance_{period}"
 
-        if "periodStart" not in [ x[1] for x in cursor_.execute(f"PRAGMA table_info({table})").fetchall() ]:
+        if not HasPeriodStart(cursor_,table):
             # nothing ever wrote to the old table
             cursor_.execute(f"DROP TABLE {table}")
             cursor_.execute(f"CREATE TABLE {table}({PERSISTENCE_COLUMNS})")  # UpgradePersistenceTables
@@ -53,6 +58,10 @@ def startupSQLiteDataSources():
     dataBase = sql.connect(baseAdress + '/SQLite/market.db')
 
     cursor_ = dataBase.cursor()
+
+    if all( HasPeriodStart(cursor_,f"persistenceDistance_{period}") for period in ('1d','1w') ):   # the last tables to be created
+        print("SQL main tables already exist")   # only read until here, so another program can be using the database
+        return
 
     cursor_.execute("BEGIN IMMEDIATE")   # all the tables or none, if the program closes half-way. A second program waits for the first
 
