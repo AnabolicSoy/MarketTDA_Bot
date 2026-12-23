@@ -172,6 +172,7 @@ def test_closing_during_the_topology_does_not_keep_the_old_distances(oracle, mon
     with pytest.raises(SystemExit):
         oracle.ProcessAllData()
     assert oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d") == []
+    assert oracle.dsh.GetDataArray_SQL("meta_PDD_1d", "dataCount") == [(0,)]
 
 
 def test_update_ui_shows_each_interval(oracle):
@@ -207,6 +208,11 @@ def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button
     oracle.uih.createUI("clear", "process", "add", *[None] * 7)
     assert button_commands["Add Raw Data"] == "add"
     assert button_commands["Clear and Import Raw Data"] == "clear"
+
+
+def test_print_meta_data_button_has_its_name_once(oracle, button_commands):
+    oracle.uih.createUI(*[None] * 3, "meta", *[None] * 6)
+    assert button_commands["Print Meta Data"] == "meta"
 
 
 def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_commands):

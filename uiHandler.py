@@ -60,7 +60,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
 
 
-    btn_ProcessRawData= ctk.CTkButton(root,text = "Print Meta DataPrint Meta Data",command = _printMetaData, width = 160, height = 32)
+    btn_ProcessRawData= ctk.CTkButton(root,text = "Print Meta Data",command = _printMetaData, width = 160, height = 32)
     btn_ProcessRawData.place(relx = 0.25, rely = 0.05)
 
     btn_ProcessRawData= ctk.CTkButton(root,text = "Print Raw Data",command = _printRawData, width = 160, height = 32)

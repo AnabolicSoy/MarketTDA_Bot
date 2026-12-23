@@ -111,6 +111,7 @@ def ClearProcessedData(): # before any step, so a failure leaves empty tables an
 
     for period in tpm.PERIODS:
         dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
+        dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),0)
 
 
 def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, clear them first
