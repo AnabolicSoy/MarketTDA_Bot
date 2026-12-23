@@ -1,4 +1,6 @@
 import os
+import traceback
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -9,9 +11,17 @@ baseAdress = os.getcwd()
 ctk.set_appearance_mode("dark")  
 ctk.set_default_color_theme("blue")  
 
+def showError(errorType, error, trace): # Tk calls this when a button raises, by default the error only goes to the console
+
+    traceback.print_exception(errorType, error, trace)
+
+    messagebox.showerror("Market Oracle", f"{errorType.__name__}: {error}")
+
+
 def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3):
 
     root = ctk.CTk()
+    root.report_callback_exception = showError
 
     root.title("Market Oracle")
     root.geometry("1440x720") 

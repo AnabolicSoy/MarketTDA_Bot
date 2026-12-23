@@ -1,4 +1,5 @@
 import os
+from tkinter import messagebox
 
 import pytest
 
@@ -59,7 +60,9 @@ def test_update_ui_shows_each_interval(oracle):
     assert oracle.lb_processedCount[2].text == " Processed Data : 0 candles (0.0 days) "
 
 
-def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, monkeypatch):
+@pytest.fixture
+def button_commands(oracle, monkeypatch):
+    """Replaces the real widgets; after createUI it holds the command of each button by its text."""
     commands = {}
 
     class FakeWidget:
@@ -71,9 +74,23 @@ def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, monkey
 
     for widget in ("CTk", "CTkButton", "CTkLabel", "CTkFrame", "CTkComboBox"):
         monkeypatch.setattr(oracle.uih.ctk, widget, FakeWidget)
+    return commands
+
+
+def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button_commands):
     oracle.uih.createUI("clear", "process", "add", *[None] * 6)
-    assert commands["Add Raw Data"] == "add"
-    assert commands["Clear and Import Raw Data"] == "clear"
+    assert button_commands["Add Raw Data"] == "add"
+    assert button_commands["Clear and Import Raw Data"] == "clear"
+
+
+def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
+    shown = []
+    monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
+    root = oracle.uih.createUI(*[None] * 9)[0]
+    error = ConnectionError("no network")
+    root.report_callback_exception(ConnectionError, error, None)  # what Tk calls when a button raises
+    assert shown == ["ConnectionError: no network"]
+    assert "no network" in capsys.readouterr().err  # the console still gets it
 
 
 def test_processing_pairs_1h_and_15m_candles_by_time(oracle):
