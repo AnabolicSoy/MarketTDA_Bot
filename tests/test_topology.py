@@ -1,4 +1,5 @@
 import threading
+import time
 import numpy as np
 import pytest
 
@@ -166,3 +167,24 @@ def test_error_in_one_period_reaches_the_caller(monkeypatch):
     times = np.arange(3 * 96) * MIN15
     with pytest.raises(ArithmeticError):
         tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)
+
+
+def test_progress_is_reported_for_every_period():
+    times = np.arange(4 * 96) * MIN15
+    seen = []
+    tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY, lambda *progress: seen.append(progress))
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_stopping_at_a_period_does_not_compute_the_rest(monkeypatch):
+    computed = []
+    monkeypatch.setattr(tpm, "THREADS", 1)
+    monkeypatch.setattr(tpm, "computeCloudDistances", lambda *clouds: computed.append(1) or time.sleep(.02) or [0.0] * 6)
+
+    def stop(*progress):
+        raise SystemExit
+
+    times = np.arange(60 * 96) * MIN15
+    with pytest.raises(SystemExit):
+        tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY, stop)
+    assert len(computed) < 10  # of 59

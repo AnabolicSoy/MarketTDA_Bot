@@ -10,6 +10,7 @@ import NeuralNetModule as nnm
 
 import os
 
+from contextlib import contextmanager
 from datetime import datetime
 
 import sqlite3 as sql
@@ -26,31 +27,46 @@ def SelectedDays():
     return int(str(dropdown_Amount.get()).rstrip(" days"))
 
 
-def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
+@contextmanager
+def LongJob(): # gives a function to call often during the job, so that the window answers. The buttons are disabled
 
     closeRequested = []
 
-    def ShowProgress(interval,count):
+    def KeepAlive():
 
-        lb_lastUpdate[INTERVALS.index(interval)].configure(text = f" Downloading : {count} candles ")
-
-        rootUI.update()  # lets the window answer between pages
+        rootUI.update()
 
         if closeRequested:
-            raise SystemExit  # ends the program, nothing was stored yet
+            raise SystemExit  # ends the program
 
-    previousOnPage = dsh.onPage
-    dsh.onPage = ShowProgress
     rootUI.protocol("WM_DELETE_WINDOW", lambda: closeRequested.append(True))
     uih.setButtonState(rootUI,"disabled")
 
     try:
-        importFunction(SelectedDays(), intervals, True)
+        yield KeepAlive
     finally:
-        dsh.onPage = previousOnPage
         rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
         uih.setButtonState(rootUI,"normal")
-        UpdateUI() # Run Import
+        UpdateUI() # Long Job
+
+
+def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
+
+    with LongJob() as KeepAlive:
+
+        def ShowProgress(interval,count):
+
+            lb_lastUpdate[INTERVALS.index(interval)].configure(text = f" Downloading : {count} candles ")
+
+            KeepAlive()  # between pages, nothing was stored yet
+
+        previousOnPage = dsh.onPage
+        dsh.onPage = ShowProgress
+
+        try:
+            importFunction(SelectedDays(), intervals, True)
+        finally:
+            dsh.onPage = previousOnPage # Run Import
 
 
 def AddData():
@@ -93,8 +109,11 @@ def ClearProcessedData(): # before any step, so a failure leaves empty tables an
 
     dsh.DeleteLibrary_SQL("nestedVertexComputation_1h_15min_s")
 
+    for period in tpm.PERIODS:
+        dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
 
-def ProcessInterval(interval): # adds to the tables, clear them first
+
+def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, clear them first
 
     print(f"ProcessInterval --- {interval}")
 
@@ -107,10 +126,14 @@ def ProcessInterval(interval): # adds to the tables, clear them first
     zeroOrder = ZERO_ORDER_INDICATORS[interval](rawData)
     StoreColumns(f"proc_Ord0_Data_{interval}_s",zeroOrder)
 
+    KeepAlive()
+
     firstOrder = dpm.FirstOrderIndicators(rawData,*zeroOrder[:5])   # DHL,DOC,DHO,DLC,DV
     StoreColumns(f"proc_Ord1_Data_{interval}_s",firstOrder)
 
     StoreColumns(f"secondOrderDelta_{interval}_s",dpm.secondOrderDelta(rawData))
+
+    KeepAlive()
 
     avgVolPerTrade,priceChangePerTrade = firstOrder[:2]
     procData = dsh.GetDataArray_SQL_AllCols(f"proc_Ord0_Data_{interval}_s")
@@ -130,14 +153,15 @@ def ProcessNestedVertex():
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
 
 
-def ProcessTopology():
+def ProcessTopology(ShowProgress):
 
     for period,(interval,candleMs,periodMs) in tpm.PERIODS.items():
 
         # the indicators that both intervals have
         indicators = dsh.GetDataArray_SQL(f"proc_Ord0_Data_{interval}_s","DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC")
 
-        rows = tpm.computePeriodDistances(OpenTimes(interval),indicators,candleMs,periodMs)
+        rows = tpm.computePeriodDistances(OpenTimes(interval),indicators,candleMs,periodMs,
+                                          lambda done,total: ShowProgress(interval,f"topology {done} of {total}"))
 
         dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
 
@@ -151,16 +175,27 @@ def ProcessAllData():
 
     print("ProcessAllData --- Start")
 
-    ClearProcessedData()
+    with LongJob() as KeepAlive:
 
-    for interval in INTERVALS:
-        ProcessInterval(interval)
+        def ShowProgress(interval,step):
 
-    ProcessNestedVertex()
+            lb_processedCount[INTERVALS.index(interval)].configure(text = f" Processing : {step} ")
 
-    ProcessTopology()
+            KeepAlive()
 
-    UpdateUI()
+        ClearProcessedData()
+
+        for interval in INTERVALS:
+            ShowProgress(interval,"indicators")
+            ProcessInterval(interval,KeepAlive)
+
+        KeepAlive()
+
+        ProcessNestedVertex()
+
+        KeepAlive()
+
+        ProcessTopology(ShowProgress)
 
     print("ProcessAllData --- End") # Process All Data
 

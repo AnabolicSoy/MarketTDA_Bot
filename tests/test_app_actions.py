@@ -122,6 +122,58 @@ def test_closing_the_window_stops_the_import(oracle, monkeypatch):
     assert stored == []
 
 
+def store_three_days(oracle):
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", make_candles(3 * 96, 900_000, 3))
+
+
+def test_processing_shows_progress_with_the_buttons_disabled(oracle, monkeypatch):
+    store_three_days(oracle)
+    seen = []
+    monkeypatch.setattr(oracle.rootUI, "update", lambda: seen.append((oracle.lb_processedCount[2].text, button_states(oracle))))
+    oracle.ProcessAllData()
+    texts = [text for text, _ in seen]
+    assert " Processing : indicators " in texts
+    assert " Processing : topology 1 of 1 " in texts
+    assert all(states == ["disabled", "disabled"] for _, states in seen)
+    assert button_states(oracle) == ["normal", "normal"]
+    assert oracle.lb_processedCount[2].text == " Processed Data : 288 candles (3.0 days) "
+
+
+def test_failed_processing_leaves_the_window_usable(oracle, monkeypatch):
+    def fail(rawData):
+        raise ArithmeticError("bad candle")
+
+    monkeypatch.setitem(oracle.ZERO_ORDER_INDICATORS, "1h", fail)
+    with pytest.raises(ArithmeticError):
+        oracle.ProcessAllData()
+    assert button_states(oracle) == ["normal", "normal"]
+    assert "Processing" not in "".join(label.text for label in oracle.lb_processedCount)
+
+
+def test_closing_the_window_stops_the_processing(oracle):
+    oracle.rootUI.close_clicked = True
+    with pytest.raises(SystemExit):
+        oracle.ProcessAllData()
+    # nothing half done looks complete: the next prediction asks for the processing again
+    assert len(oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s")) == 0
+
+
+def test_closing_during_the_topology_does_not_keep_the_old_distances(oracle, monkeypatch):
+    store_three_days(oracle)
+    oracle.ProcessAllData()
+    assert len(oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d")) == 1
+
+    def close_at_the_topology():
+        if "topology" in oracle.lb_processedCount[2].text:
+            oracle.rootUI.on_close()
+
+    monkeypatch.setattr(oracle.rootUI, "update", close_at_the_topology)
+    with pytest.raises(SystemExit):
+        oracle.ProcessAllData()
+    assert oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d") == []
+
+
 def test_update_ui_shows_each_interval(oracle):
     oracle.dsh.dataBase.execute("UPDATE rawData_1h_meta_s SET lastUpdateDate='20-12-2026 10:20', lastEndTime=1")
     oracle.UpdateUI()

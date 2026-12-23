@@ -114,8 +114,9 @@ def computeCloudDistances(previous,current):
 # indicators : one row per candle, each candle is one point of the cloud
 # returns rows of [periodStart,periodEnd, B_H0,W1_H0,W2_H0, B_H1,W1_H1,W2_H1]
 # a period with missing candles or invalid values has no diagram, so the rows that need it are left out
+# onPeriod   : called with ( rows done , total ) after each one , an exception there stops the rest
 
-def computePeriodDistances(openTimes,indicators,candleMs,periodMs):
+def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = None):
 
     indicators = np.asarray(indicators,dtype = float)
 
@@ -130,9 +131,23 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs):
     starts = [ start for start in clouds if start - periodMs in clouds ]
 
     with ThreadPoolExecutor(THREADS) as pool:
-        distances = pool.map( computeCloudDistances , [ clouds[start - periodMs] for start in starts ] , [ clouds[start] for start in starts ] )
 
-        return [ [ start , start + periodMs ] + row for start,row in zip(starts,distances) ]
+        distances = [ pool.submit( computeCloudDistances , clouds[start - periodMs] , clouds[start] ) for start in starts ]
+
+        output = []
+
+        try:
+            for start,row in zip(starts,distances):
+
+                output.append( [ start , start + periodMs ] + row.result() )
+
+                if onPeriod is not None:
+                    onPeriod( len(output) , len(starts) )
+
+        finally:
+            pool.shutdown( wait = False , cancel_futures = True )   # after an error, only the running ones finish
+
+        return output
 
 
 
