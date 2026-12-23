@@ -290,6 +290,15 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
     print("PredictCandle --- End") # Predict Candle
 
 
+def UpdateAndPredict(): # the last closed candles of every interval , their processing and the predictions
+
+    RunImport(dsh.UpdateRawData, INTERVALS)
+
+    ProcessAllData()
+
+    PredictCandle()
+
+
 def PrintProcData():
 
     data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s")
@@ -490,7 +499,7 @@ def DebugFunc_3():
 
 if __name__ == "__main__":
 
-    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle)
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict)
 
     baseAdress = os.getcwd()
 

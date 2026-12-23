@@ -205,19 +205,20 @@ def button_commands(oracle, monkeypatch):
 
 
 def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button_commands):
-    oracle.uih.createUI("clear", "process", "add", *[None] * 7)
+    oracle.uih.createUI("clear", "process", "add", *[None] * 8)
     assert button_commands["Add Raw Data"] == "add"
     assert button_commands["Clear and Import Raw Data"] == "clear"
 
 
 def test_print_meta_data_button_has_its_name_once(oracle, button_commands):
-    oracle.uih.createUI(*[None] * 3, "meta", *[None] * 6)
+    oracle.uih.createUI(*[None] * 3, "meta", *[None] * 7)
     assert button_commands["Print Meta Data"] == "meta"
 
 
 def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_commands):
-    labels = oracle.uih.createUI(*[None] * 9, "predict")[-1]
+    labels = oracle.uih.createUI(*[None] * 9, "predict", "update and predict")[-1]
     assert button_commands["Predict Next Candle"] == "predict"
+    assert button_commands["Update and Predict"] == "update and predict"
     assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 3, "15m": 2}
 
 
@@ -364,6 +365,42 @@ def test_interval_without_candles_is_not_predicted(oracle, project_models, missi
     assert "%" in prediction_texts(oracle, predicted)[1]
 
 
+def press_update_and_predict(oracle, monkeypatch, download):
+    """Presses the button with download in place of the real import, and only 1h chosen in the list of intervals."""
+    monkeypatch.setattr(oracle.dsh, "UpdateRawData", download)
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown("1h"), raising=False)
+    monkeypatch.setattr(oracle, "dropdown_Amount", FakeDropdown("50 days"), raising=False)
+    oracle.UpdateAndPredict()
+
+
+def test_update_and_predict_starts_from_the_new_candles(oracle, project_models, monkeypatch):
+    calls = []
+    store_1h_candles(oracle, 1_767_571_200_000 - HOUR)
+
+    def download(days, intervals, spot_true_futures_false):
+        calls.append((days, intervals, spot_true_futures_false))
+        store_1h_candles(oracle, 1_767_571_200_000)  # 05/01/2026 00:00 UTC
+
+    press_update_and_predict(oracle, monkeypatch, download)
+    assert calls == [(50, ["1d", "1h", "15m"], True)]
+    candle, candle_range, _ = prediction_texts(oracle)
+    assert candle == " Candle : 2026-01-05 01:00 UTC (closed) "
+    assert re.fullmatch(RANGE_TEXT, candle_range)
+
+
+def test_update_and_predict_without_internet_shows_no_old_prediction(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+
+    def download(days, intervals, spot_true_futures_false):
+        raise ConnectionError("no network")
+
+    with pytest.raises(ConnectionError):
+        press_update_and_predict(oracle, monkeypatch, download)
+    assert_no_prediction(oracle)
+    assert button_states(oracle) == ["normal", "normal"]
+
+
 def test_prediction_without_any_candles_gives_the_reason(oracle):
     for interval in ("1d", "1h", "15m"):
         oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
@@ -374,7 +411,7 @@ def test_prediction_without_any_candles_gives_the_reason(oracle):
 def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
-    root = oracle.uih.createUI(*[None] * 10)[0]
+    root = oracle.uih.createUI(*[None] * 11)[0]
     error = ConnectionError("no network")
     root.report_callback_exception(ConnectionError, error, None)  # what Tk calls when a button raises
     assert shown == ["ConnectionError: no network"]

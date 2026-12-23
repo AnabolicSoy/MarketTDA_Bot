@@ -25,7 +25,7 @@ def setButtonState(root, state): # "normal" or "disabled"
             widget.configure(state = state)
 
 
-def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3,_predict):
+def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3,_predict,_updateAndPredict):
 
     root = ctk.CTk()
     root.report_callback_exception = showError
@@ -68,6 +68,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     btn_ProcessRawData= ctk.CTkButton(root,text = "Print Processed Data",command = _printProcData, width = 160, height = 32)
     btn_ProcessRawData.place(relx = 0.25, rely = 0.15)
+
+    btn_UpdateAndPredict = ctk.CTkButton(root,text = "Update and Predict",command = _updateAndPredict, width = 160, height = 32)
+    btn_UpdateAndPredict.place(relx = 0.25, rely = 0.2)
 
 
 
