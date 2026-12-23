@@ -4,6 +4,7 @@ from tensorflow import keras
 from keras import layers
 import numpy as np
 import dataSourceHandler as dsh
+import dataProcessingModule as dpm
 import clusterAnalysisModule as cam
 import TopologyModule as tpm
 import os 
@@ -15,7 +16,7 @@ from sklearn.linear_model import LinearRegression
 # actFunc               : neuron activation Function 
 # errorType             : quadratic,linear etc.
 # modelTimeInterval     : '1d' '1h' '15m' , where the data is sourced from in the dsm module
-# dataType_Array        : [R,P0,P1,S,O,N,C,B,W1,W2] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module , C = current cluster in each indicator space ( clusterAnalysisModule )
+# dataType_Array        : [R,P0,P1,S,O,N,C,B,W1,W2,V,T] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module , C = current cluster in each indicator space ( clusterAnalysisModule ) , V = recent mean range , T = hour and weekday of the predicted candle
 # regressionMod         : [0,inf]                 || this will also determine the size of the input layer, how many extra past candles are fed to the input layer, { value = 0 => [n-1] input -> [n] output } { value = 1 => [n-1][n-2] input -> [n] output }
 # outputIndex_Array     : the output type is an array of IDs that map to the SQL table of proc_Ord0_Data_ , from which n values are selected as outputs 
 # optimization_         : optimization functions
@@ -83,6 +84,29 @@ def LoadTopologyTable(modelTimeInterval,dataType):
     return np.hstack(table)
 
 
+rangeWindows = [1,3,6,24,168]     ## candles averaged by the V data type , on 1h the last two are a day and a week
+
+
+# mean range ( DHL ) of the last candles, the current one included , one column per window , NaN until there are enough candles
+
+def LoadRangeTable(modelTimeInterval):
+
+    DHL = [ np.nan if x[0] is None else x[0] for x in dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL') ]
+
+    return np.array( [ dpm.MovingAverage(DHL,window) for window in rangeWindows ] ).T
+
+
+# hour ( 24 columns ) and weekday ( 7 columns , monday first ) of the candle that is predicted , UTC , 1 in its columns and 0 in the others
+
+def LoadTimeTable(modelTimeInterval):
+
+    nextOpen = np.array( [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ] )
+
+    hours = nextOpen // dsh.INTERVAL_MS['1h']
+
+    return np.hstack( [ np.eye(24)[ hours % 24 ] , np.eye(7)[ ( hours // 24 + 3 ) % 7 ] ] )   ## 1970-01-01 was a thursday
+
+
 # one row per candle, oldest first, with the columns of every selected table side by side
 # clusterSpaces : fitted clusters, only needed for the C data type
 
@@ -98,6 +122,14 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
 
         if x in topologyColumns:
             dataSet.append( LoadTopologyTable(modelTimeInterval,x) )
+            continue
+
+        if x == 'V':
+            dataSet.append( LoadRangeTable(modelTimeInterval) )
+            continue
+
+        if x == 'T':
+            dataSet.append( LoadTimeTable(modelTimeInterval) )
             continue
 
         if x == 'N' and modelTimeInterval == '1h':
