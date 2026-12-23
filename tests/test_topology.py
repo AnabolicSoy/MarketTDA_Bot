@@ -86,6 +86,11 @@ def test_distance_between_known_diagrams():
     assert tpm.computePersistenceDistance(a, a) == pytest.approx((0, 0, 0))
 
 
+def test_each_distance_joins_the_moves_in_its_own_way():
+    a, b = np.array([[0.0, 4.0], [10.0, 14.0]]), np.array([[0.0, 5.0], [10.0, 15.0]])  # two points, each one moves by 1
+    assert tpm.computePersistenceDistance(a, b) == pytest.approx((2, 2 ** 0.5, 1))     # sum, root of the sum of squares, largest
+
+
 def test_distance_to_empty_diagram_is_finite():
     w1, w2, bottleneck = tpm.computePersistenceDistance(np.array([[0.0, 2.0]]), np.empty((0, 2)))
     assert bottleneck == pytest.approx(1)
@@ -94,6 +99,19 @@ def test_distance_to_empty_diagram_is_finite():
 
 def indicators(count, seed=0):
     return np.random.default_rng(seed).normal(100, 1, size=(count, 4))
+
+
+def test_row_has_the_distances_in_the_order_of_the_table():
+    clouds = indicators(96), indicators(96, 1)
+    diagrams = [tpm.computePersistence(cloud / np.vstack(clouds).std(axis=0)) for cloud in clouds]
+    (w1_h0, w2_h0, b_h0), (w1_h1, w2_h1, b_h1) = [tpm.computePersistenceDistance(*pair) for pair in zip(*diagrams)]
+    assert tpm.computeCloudDistances(*clouds) == pytest.approx([b_h0, w1_h0, w2_h0, b_h1, w1_h1, w2_h1])
+
+
+def test_indicator_that_never_changes_does_not_count():
+    day, next_day, constant = indicators(96), indicators(96, 1), np.full((96, 1), 100.0)
+    row = tpm.computeCloudDistances(np.hstack([day, constant]), np.hstack([next_day, constant]))
+    assert row == pytest.approx(tpm.computeCloudDistances(day, next_day))
 
 
 def test_day_rows_carry_period_times():
@@ -202,3 +220,10 @@ def test_stopping_at_a_period_does_not_compute_the_rest(monkeypatch):
     with pytest.raises(SystemExit):
         tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY, stop)
     assert len(computed) < 10  # of 59
+
+
+def test_example_points_are_on_the_sphere_and_on_the_torus():
+    ball = tpm.generateDataManifold_Sphere(50, 3, 2.0)
+    assert ball.shape == (50, 3) and np.linalg.norm(ball, axis=1) == pytest.approx(np.full(50, 2.0))
+    ring = tpm.generateDataManifold_Torus(50, 2)  # one circle of radius 1 for each dimension
+    assert ring.shape == (50, 4) and np.hypot(ring[:, ::2], ring[:, 1::2]) == pytest.approx(np.ones((50, 2)))
