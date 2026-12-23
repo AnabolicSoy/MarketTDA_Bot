@@ -405,3 +405,60 @@ def test_import_works_after_a_failed_write(binance, write):
     dsh.dataBase.execute(f"PRAGMA busy_timeout={timeout}")
     dsh.ImportRawData(3, ["1h"], True)
     assert open_times("1h") == expected_times("1h", 3)
+
+
+# ---- details of the download and of what is stored
+
+def test_candle_columns_are_stored_in_the_order_of_the_table(binance):
+    binance.faults = {2: FakeResponse([[TODAY - DAY, "open", "high", "low", "close", "volume", TODAY - 1, "quote", 7, "taker", "x", "x"]])}
+    dsh.ImportRawData(1, ["1d"], True)
+    assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == [("open", "high", "low", "close", "volume", 7, "taker", TODAY - DAY)]
+
+
+def test_download_of_exactly_one_page_stores_every_candle(binance):
+    hour = STEP["1h"]
+    binance.now = TODAY + 2000 * hour
+    for count in (dsh.PAGE_LIMIT - 1, dsh.PAGE_LIMIT, dsh.PAGE_LIMIT + 1):
+        rows = dsh.FetchCandles("1h", TODAY, TODAY + (count - 1) * hour, True)
+        assert [row[-1] for row in rows] == [TODAY + i * hour for i in range(count)]
+
+
+def test_futures_and_spot_are_stored_apart(binance):
+    dsh.ImportRawData(3, ["1h"], True)
+    dsh.UpdateRawData(2, ["1h"], False)
+    assert open_times("1h", "s") == expected_times("1h", 3)
+    assert open_times("1h", "f") == expected_times("1h", 2)
+    assert dsh.GetRawDataSummary("1h", False)["rawCount"] == 2 * 24 + 10
+
+
+def test_meta_data_describes_the_stored_candles(binance):
+    dsh.ImportRawData(3, ["15m"], True)
+    dsh.UpdateRawData(4, ["15m"], True)
+    (date, end, count, _), = dsh.GetDataArray_SQL_AllCols("rawData_15m_meta_s")
+    assert count == len(expected_times("15m", 4))
+    assert end == NOW - 5 * MINUTE - 1  # the last closed candle ended at 10:15
+    assert date == dsh.datetime.fromtimestamp(NOW / 1000).strftime("%d-%m-%Y %H:%M")
+
+
+def test_summary_counts_the_processed_candles(binance):
+    dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
+    dsh.AddData2DArray_SQL("proc_Ord0_Data_1h_s", [(1,) * 10] * 36)
+    summary = dsh.GetRawDataSummary("1h", True)
+    dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
+    assert (summary["processedCount"], summary["processedDays"]) == (36, 1.5)
+
+
+def test_persistence_meta_is_stored_by_period():
+    before = {p: dsh.GetDataArray_SQL_AllCols(f"meta_PDD_{p}") for p in ("1d", "1w")}
+    dsh.SetPersistenceMeta_SQL("1w", "23-12-2026", 141)
+    assert dsh.GetDataArray_SQL("meta_PDD_1w", "lastUpdateDate,dataCount") == [("23-12-2026", 141)]
+    assert dsh.GetDataArray_SQL_AllCols("meta_PDD_1d") == before["1d"]
+    dsh.SetPersistenceMeta_SQL("1w", *before["1w"][0])
+
+
+def test_written_rows_are_seen_by_other_programs(binance):
+    dsh.AddData2DArray_SQL("rawData_1d_s", [["1", "1", "1", "1", "1", 1, "1", DAY]])
+    with closing(sqlite3.connect(database_path())) as other:
+        assert other.execute("SELECT openTime FROM rawData_1d_s").fetchall() == [(DAY,)]
+        dsh.DeleteLibrary_SQL("rawData_1d_s")
+        assert other.execute("SELECT openTime FROM rawData_1d_s").fetchall() == []
