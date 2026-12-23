@@ -18,6 +18,13 @@ def showError(errorType, error, trace): # Tk calls this when a button raises, by
     messagebox.showerror("Market Oracle", f"{errorType.__name__}: {error}")
 
 
+def setButtonState(root, state): # "normal" or "disabled"
+
+    for widget in root.winfo_children():
+        if isinstance(widget, ctk.CTkButton):
+            widget.configure(state = state)
+
+
 def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3):
 
     root = ctk.CTk()

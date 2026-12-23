@@ -131,6 +131,13 @@ def test_import_reuses_one_connection(binance):
     assert len({id(session) for session in binance.sessions}) == 1
 
 
+def test_import_reports_each_page(binance, monkeypatch):
+    pages = []
+    monkeypatch.setattr(dsh, "onPage", lambda interval, count: pages.append((interval, count)), raising=False)
+    dsh.ImportRawData(50, ["1d", "1h"], True)
+    assert pages == [("1d", 50), ("1h", 1000), ("1h", 50 * 24 + 10)]
+
+
 def test_import_replaces_previous_data(binance):
     dsh.ImportRawData(5, ["1h"], True)
     dsh.ImportRawData(2, ["1h"], True)

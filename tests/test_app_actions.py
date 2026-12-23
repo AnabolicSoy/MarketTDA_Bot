@@ -48,6 +48,62 @@ def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("rawData_1d_s")) == 60
 
 
+def run_import(oracle, monkeypatch, download):
+    """Presses "Add Raw Data" with download in place of the real import."""
+    monkeypatch.setattr(oracle.dsh, "UpdateRawData", lambda *args: download())
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown("all"), raising=False)
+    monkeypatch.setattr(oracle, "dropdown_Amount", FakeDropdown("50 days"), raising=False)
+    oracle.AddData()
+
+
+def button_states(oracle):
+    return [button.state for button in oracle.rootUI.buttons]
+
+
+def test_import_shows_progress_and_keeps_the_window_alive(oracle, monkeypatch):
+    seen = []
+
+    def download():
+        oracle.dsh.onPage("1h", 1000)
+        seen.append((oracle.lb_lastUpdate[1].text, oracle.rootUI.updates))
+
+    run_import(oracle, monkeypatch, download)
+    assert seen == [(" Downloading : 1000 candles ", 1)]
+    assert "Downloading" not in oracle.lb_lastUpdate[1].text
+
+
+def test_buttons_are_disabled_during_an_import(oracle, monkeypatch):
+    # The window answers during the import, so a second click would start another job inside it
+    seen = []
+    run_import(oracle, monkeypatch, lambda: seen.append(button_states(oracle)))
+    assert seen == [["disabled", "disabled"]]
+    assert button_states(oracle) == ["normal", "normal"]
+
+
+def test_failed_import_leaves_the_window_usable(oracle, monkeypatch):
+    def download():
+        oracle.dsh.onPage("1h", 1000)
+        raise ConnectionError("no network")
+
+    with pytest.raises(ConnectionError):
+        run_import(oracle, monkeypatch, download)
+    assert button_states(oracle) == ["normal", "normal"]
+    assert "Downloading" not in oracle.lb_lastUpdate[1].text
+
+
+def test_closing_the_window_stops_the_import(oracle, monkeypatch):
+    stored = []
+
+    def download():
+        oracle.rootUI.close_clicked = True
+        oracle.dsh.onPage("1h", 1000)
+        stored.append("candles")
+
+    with pytest.raises(SystemExit):  # Tk lets it through, so the program ends
+        run_import(oracle, monkeypatch, download)
+    assert stored == []
+
+
 def test_update_ui_shows_each_interval(oracle):
     oracle.dsh.dataBase.execute("UPDATE rawData_1h_meta_s SET lastUpdateDate='20-12-2026 10:20', lastEndTime=1")
     oracle.UpdateUI()

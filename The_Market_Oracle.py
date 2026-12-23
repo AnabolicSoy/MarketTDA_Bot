@@ -26,15 +26,38 @@ def SelectedDays():
     return int(str(dropdown_Amount.get()).rstrip(" days"))
 
 
+def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
+
+    closeRequested = []
+
+    def ShowProgress(interval,count):
+
+        lb_lastUpdate[INTERVALS.index(interval)].configure(text = f" Downloading : {count} candles ")
+
+        rootUI.update()  # lets the window answer between pages
+
+        if closeRequested:
+            raise SystemExit  # ends the program, nothing was stored yet
+
+    dsh.onPage = ShowProgress
+    rootUI.protocol("WM_DELETE_WINDOW", lambda: closeRequested.append(True))
+    uih.setButtonState(rootUI,"disabled")
+
+    try:
+        importFunction(SelectedDays(), intervals, True)
+    finally:
+        rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
+        uih.setButtonState(rootUI,"normal")
+        UpdateUI() # Run Import
+
+
 def AddData():
     
     print("Add Data --- Start")
     
     interval = str(dropdown_TimeInterval.get())
 
-    dsh.UpdateRawData(SelectedDays(), INTERVALS if interval == "all" else [interval], True) 
-   
-    UpdateUI()
+    RunImport(dsh.UpdateRawData, INTERVALS if interval == "all" else [interval])
     
     print("Add Data --- End") #Add Data
 
@@ -43,9 +66,7 @@ def ImportAllData():
 
     print("Import and Clear Data --- Start")
 
-    dsh.ImportRawData(SelectedDays(), INTERVALS, True) 
-    
-    UpdateUI()
+    RunImport(dsh.ImportRawData, INTERVALS)
     
     print("Import and Clear Data --- End") #Import All Data
 

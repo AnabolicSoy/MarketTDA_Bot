@@ -219,6 +219,11 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
     return response.json()
 
 
+def onPage(time_interval, count): # called after each downloaded page, the window replaces it to show the progress
+
+    pass
+
+
 def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false, symbol='BTCUSDT'): # candles with startTime <= openTime <= endTime, oldest first
 
     rows = []
@@ -235,6 +240,8 @@ def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false, sym
 
         # ( open , high , low , close , volume , trade count , taker volume , open time )
         rows += [ [ k[1], k[2], k[3], k[4], k[5], k[8], k[9], k[0] ] for k in page ]
+
+        onPage(time_interval, len(rows))
 
         if len(page) < PAGE_LIMIT:
             break

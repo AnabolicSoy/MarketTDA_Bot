@@ -22,6 +22,38 @@ class FakeLabel:
         self.text = text
 
 
+class FakeButton:
+    state = "normal"
+
+    def configure(self, state):
+        self.state = state
+
+
+class FakeWindow:
+    """The part of the main window that an import uses."""
+
+    def __init__(self):
+        self.buttons = [FakeButton(), FakeButton()]
+        self.updates = 0
+        self.on_close = None
+        self.close_clicked = False
+
+    def winfo_children(self):
+        return self.buttons + [FakeLabel()]
+
+    def protocol(self, name, command):
+        assert name == "WM_DELETE_WINDOW"
+        self.on_close = command
+
+    def destroy(self):
+        pass
+
+    def update(self):
+        self.updates += 1
+        if self.close_clicked:
+            self.on_close()
+
+
 def make_candles(count, step, seed=0):
     """Rows shaped like rawData_*: open, high, low, close, volume, tradeCount, takerVolume, openTime."""
     rng = random.Random(seed)
@@ -52,7 +84,9 @@ def oracle(monkeypatch):
     dsh.AddData2DArray_SQL("rawData_1d_s", make_candles(60, 86_400_000, 1))
     dsh.AddData2DArray_SQL("rawData_1h_s", make_candles(60, 3_600_000, 2))
     dsh.AddData2DArray_SQL("rawData_15m_s", make_candles(240, 900_000, 3))
-    # The labels only exist when the app runs as a script
+    # The window and its labels only exist when the app runs as a script
+    monkeypatch.setattr(app, "rootUI", FakeWindow(), raising=False)
+    monkeypatch.setattr(app.uih.ctk, "CTkButton", FakeButton)
     for name in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount"):
         monkeypatch.setattr(app, name, [FakeLabel() for _ in range(3)], raising=False)
     return app
