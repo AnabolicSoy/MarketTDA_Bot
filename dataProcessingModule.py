@@ -1,6 +1,4 @@
 
-from cmath import e
-import TopologyModule as tpm
 import numpy as np
 import math
 from itertools import combinations
@@ -205,7 +203,7 @@ def computeCov(X,Y,normalizeData): # if data is normalized then its no longer Co
     output = sumVal/(length-1)
 
     if normalizeData:
-        output = output / ( xstd * ystd )
+        output = safeDivide( sumVal/length , xstd * ystd )   # same divisor as the standard deviation, so it stays in [-1,1]
          
     #print("================= f4=================")
     #print(output)

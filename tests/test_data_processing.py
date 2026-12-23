@@ -179,6 +179,16 @@ def test_operator_analysis_accepts_null_from_the_database():
         assert math.isfinite(state[1][0][0])
 
 
+def test_correlation_of_a_linear_relation_is_one():
+    assert dpm.computeCov([1, 2, 3], [2, 4, 6], True) == pytest.approx(1)
+    assert dpm.computeCov([1, 2, 3], [6, 4, 2], True) == pytest.approx(-1)
+    assert dpm.computeCov([1, 2, 3], [2, 4, 6], False) == pytest.approx(2)  # sample covariance
+
+
+def test_correlation_with_a_constant_series_is_undefined():
+    assert math.isnan(dpm.computeCov([1, 2, 3], [5, 5, 5], True))
+
+
 def test_correlation_ignores_pairs_with_missing_values():
     expected = dpm.computeCov([1, 2, 3], [2, 4, 6], True)
     assert dpm.computeCov([np.nan, 1, 2, 3], [5, 2, 4, 6], True) == pytest.approx(expected)
