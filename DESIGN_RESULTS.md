@@ -6,7 +6,7 @@ Results of testing the ideas in `YOLO.drawio` and `StateTransitionHypothesis.dra
 - **Range of the next candle** (`DHL`, its high against its low): many ideas follow it, but nearly all of them only repeat what the ranges of the last candles already say.
 - **One idea helps:** looking at the 15m candles inside each candle. Their ranges lower the error of the range forecast by 1.1% on 1h and 1.6% on 1d. The program now uses them to predict the next hour.
 
-Every main idea was tested, some of them only in one simple form. The exception is the genetic search of the network structure ("Binary Gene Code").
+Every main idea was tested, some of them only in one simple form.
 
 ## How the ideas were tested
 
@@ -32,6 +32,8 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Tangent space | Number of dimensions of the cloud around each candle | 6 to 10 out of 21, and fewer before large moves, but nothing beyond the formula |
 | Weighted point cloud | The last 24 candles, weighted by volume, and the 15m candles of the day, with the least traded ones entering the cloud later | Nothing |
 | Matrix operators | The three in `operatorAnalysis` | No relation with the direction. On the range, a gain of 0.5% in the test that validation does not confirm |
+| The 4h scale | Clusters, transitions, price tags and correlations, on 20,423 candles from August 2017 to December 2026 | The same as on 1h: a calm and an agitated cluster in each space, and no direction. None of the 245 correlations with the next price change holds |
+| Binary Gene Code | A genetic search of the structure of the range network: its layers, neurons, activation and learning rate. One search for each year from 2021 to 2026, with 39 to 51 structures each | Nothing. The structures found have 0.8% to 1.5% less error in validation, but 0.24% more (-0.20% to +0.78%) in the year that follows. The limit seems to be the inputs, not the structure |
 
 ## StateTransitionHypothesis.drawio
 
@@ -70,13 +72,11 @@ Everything is in the branch `rui-branch`:
 - `NeuralNetModule.py` and the folder `NN`: networks and range formula. The ranges of the 15m candles are the data type `Q`.
 - `backtestModule.py` and `forwardTestModule.py`: trading.
 
-The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, tangent space, weighted cloud, operators, macro clusters, stability zone model and network on raw candles.
+The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale and genetic search.
 
 ## What is still missing
 
-- **The fiber bundle described in the README**, with fibers that follow a traceable path and do not cross. The test above only asks whether the fiber over (`DOC`, `DHL`) adds information about the next candle, and it does not.
-- **The 4h scale.** The program has 15m, 1h and 1d.
-- **Binary Gene Code.** It would look for a better network structure, but the limit seems to be the inputs: with the same inputs, the networks gain 1% at most over the formula.
+The fiber bundle described in the README, with fibers that follow a traceable path and do not cross. The test above only asks whether the fiber over (`DOC`, `DHL`) adds information about the next candle, and it does not.
 
 ## Two questions for you
 
