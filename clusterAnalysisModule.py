@@ -23,6 +23,7 @@ MAX_CLUSTERS      = 8
 EXTREMES          = (1, 99)   # values are limited to these training percentiles, or extreme candles become clusters of their own
 SILHOUETTE_SAMPLE = 5000      # its cost grows with the square of the candles
 MIN_CLUSTER_SIZE  = 30        # smaller clusters have no average price change
+PRICE_CLUSTERS    = 5         # price sorted clusters, with the same number of training candles each
 
 
 def FitClusters(data): # number of clusters : the one with the best silhouette
@@ -92,13 +93,14 @@ def TransitionMatrix(labels, clusterCount): # [i][j] : from cluster i to cluster
 def NextPriceChange(labels, priceDelta, clusterCount, minSize=MIN_CLUSTER_SIZE):
 
     # priceDelta[x] : change from candle x to candle x+1, so the last candle has none
-    # returns the average change, its standard error, the average size of the change ( up or down ) and the candles used
+    # returns the average change, its standard error, the average size of the change ( up or down ),
+    # the share of rises among the candles that moved, and the candles used
 
     labels = np.asarray(labels)[:len(priceDelta)]
     priceDelta = np.asarray(priceDelta)
 
     size = np.array([(labels == c).sum() for c in range(clusterCount)])
-    mean, error, amplitude = np.full((3, clusterCount), np.nan)
+    mean, error, amplitude, rises = np.full((4, clusterCount), np.nan)
 
     for c in np.flatnonzero(size >= minSize):
         changes = priceDelta[labels == c]
@@ -106,7 +108,10 @@ def NextPriceChange(labels, priceDelta, clusterCount, minSize=MIN_CLUSTER_SIZE):
         error[c] = changes.std(ddof=1) / np.sqrt(size[c])
         amplitude[c] = np.abs(changes).mean()
 
-    return {'mean': mean, 'error': error, 'amplitude': amplitude, 'size': size} # Next Price Change
+        if changes.any():
+            rises[c] = (changes[changes != 0] > 0).mean()
+
+    return {'mean': mean, 'error': error, 'amplitude': amplitude, 'rises': rises, 'size': size} # Next Price Change
 
 
 def PeriodStatistics(labels, priceDelta, clusterCount, minSize): # labels and changes of the candles of one period
@@ -120,16 +125,29 @@ def PeriodStatistics(labels, priceDelta, clusterCount, minSize): # labels and ch
     } # Period Statistics
 
 
+def ClusterStatistics(labels, priceDelta, clusterCount, trainLength, minSize, testStart):
+
+    # labels cover every candle, the statistics only the training period
+    # testStart : first candle of the test period, which then has its own statistics in 'test'
+
+    result = {
+        'labels': labels,
+        **PeriodStatistics(labels[:trainLength], priceDelta[:trainLength - 1], clusterCount, minSize),
+    }
+
+    if testStart is not None:
+        result['test'] = PeriodStatistics(labels[testStart:], priceDelta[testStart:], clusterCount, minSize)
+
+    return result # Cluster Statistics
+
+
 def FitClusterSpaces(interval, trainLength): # trainLength : how many of the first candles are in the training period
 
     return {name: FitClusters(dsh.GetDataArray_SQL_AllCols(table + interval + '_s')[:trainLength])
             for name, table in SPACES.items()} # Fit Cluster Spaces
 
 
-def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None):
-
-    # labels cover every candle, the statistics only the training period
-    # testStart : first candle of the test period, which then has its own statistics in 'test'
+def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None): # natural clusters, see ClusterStatistics
 
     priceDelta = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols('rawData_' + interval + '_s'))
     result = {}
@@ -137,18 +155,29 @@ def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=N
     for name, model in FitClusterSpaces(interval, trainLength).items():
 
         labels = AssignClusters(model, dsh.GetDataArray_SQL_AllCols(SPACES[name] + interval + '_s'))
-        clusterCount = len(model['centroids'])
-
         result[name] = {
             'model': model,
-            'labels': labels,
-            **PeriodStatistics(labels[:trainLength], priceDelta[:trainLength - 1], clusterCount, minSize),
+            **ClusterStatistics(labels, priceDelta, len(model['centroids']), trainLength, minSize, testStart),
         }
 
-        if testStart is not None:
-            result[name]['test'] = PeriodStatistics(labels[testStart:], priceDelta[testStart:], clusterCount, minSize)
-
     return result # Analyse Clusters
+
+
+def PriceLimits(priceDelta, trainLength): # between the price sorted clusters, from the changes of the training candles
+    return np.quantile(priceDelta[:trainLength - 1], np.arange(1, PRICE_CLUSTERS) / PRICE_CLUSTERS)
+
+
+def PriceClusters(priceDelta, limits): # by the change of the candle itself : 0 has the largest falls, the first candle has no change ( -1 )
+    return np.concatenate([[-1], np.digitize(priceDelta, limits)])
+
+
+def AnalysePriceClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None): # price sorted clusters, see ClusterStatistics
+
+    priceDelta = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols('rawData_' + interval + '_s'))
+    limits = PriceLimits(priceDelta, trainLength)
+    labels = PriceClusters(priceDelta, limits)
+
+    return {'limits': limits, **ClusterStatistics(labels, priceDelta, PRICE_CLUSTERS, trainLength, minSize, testStart)} # Analyse Price Clusters
 
 
 def ClusterInput(interval, models): # one row per candle : a 1 in the current cluster of each space, all 0 if it has none
@@ -205,6 +234,7 @@ def PrintReport(interval):
 
     trainLength, testStart = NetPeriods(interval)
     spaces = AnalyseClusters(interval, trainLength, testStart=testStart)
+    spaces['Price'] = AnalysePriceClusters(interval, trainLength, testStart=testStart)
     testLength = len(spaces['S0']['labels']) - testStart
     lastOpen = np.datetime64(dsh.GetDataArray_SQL('rawData_' + interval + '_s', 'openTime')[-1][0], 'ms')
 
@@ -218,13 +248,19 @@ def PrintReport(interval):
         direction = ConfirmedDirection(*periods)
         clusters = range(len(direction))
 
-        print(f"\n{name}: {len(clusters)} clusters")
-        print(f"{'cluster':>8}{'candles':>16}{'up or down':>20}{'average':>22}{'margin':>20}{'direction':>14}")
+        title = f"\n{name}: {len(clusters)} clusters"
+
+        if 'limits' in space:
+            title += ", from the largest falls to the largest rises, limits " + ', '.join(f"{x:.3%}" for x in space['limits'])
+
+        print(title)
+        print(f"{'cluster':>8}{'candles':>16}{'up or down':>20}{'rises':>16}{'average':>22}{'margin':>20}{'direction':>14}")
 
         for c in clusters:
             print(f"{c:>8}"
                   f"{_pair(*(x[c] for x in share), '.0%'):>16}"
                   f"{_pair(*(x['amplitude'][c] for x in periods), '.3%'):>20}"
+                  f"{_pair(*(x['rises'][c] for x in periods), '.0%'):>16}"
                   f"{_pair(*(x['mean'][c] for x in periods), '.3%'):>22}"
                   f"{_pair(*(2 * x['error'][c] for x in periods), '.3%'):>20}"
                   f"{('unconfirmed', 'up', 'down')[direction[c]]:>14}")

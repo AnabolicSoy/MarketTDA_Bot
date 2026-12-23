@@ -112,12 +112,18 @@ def test_price_change_has_its_standard_error_and_its_size_in_any_direction():
     np.testing.assert_allclose(result["amplitude"], [0.2, 0.3])
 
 
+def test_price_change_counts_the_rises_among_the_candles_that_moved():
+    result = cam.NextPriceChange([0, 0, 0, 0, 1, 1], [0.1, 0.0, -0.2, 0.3, 0.0, 0.0], 2, 2)
+    assert result["rises"][0] == pytest.approx(2 / 3)
+    assert np.isnan(result["rises"][1])  # the price never moved
+
+
 def test_small_clusters_have_no_average_change():
     result = cam.NextPriceChange([0, 0, 0, 1, 0], [0.1, 0.1, 0.1, 0.9], 2, 2)
     assert result["mean"][0] == pytest.approx(0.1)
     assert np.isnan(result["mean"][1])
     assert result["size"].tolist() == [3, 1]
-    assert np.isnan([result["error"][1], result["amplitude"][1]]).all()
+    assert np.isnan([result["error"][1], result["amplitude"][1], result["rises"][1]]).all()
 
 
 # ---- AnalyseClusters
@@ -174,6 +180,37 @@ def test_analysis_of_the_test_period_uses_only_its_candles():
         np.testing.assert_array_equal(space["priceChange"]["mean"], trainingOnly[name]["priceChange"]["mean"])
 
 
+# ---- Price sorted clusters
+
+CYCLE = [0.03, -0.05, 0.0, 0.05, -0.03]  # groups 3, 0, 2, 4 and 1
+
+
+def test_price_clusters_go_from_the_largest_falls_to_the_largest_rises():
+    limits = cam.PriceLimits(CYCLE * 4, 21)
+    assert cam.PriceClusters(CYCLE * 4, limits).tolist() == [-1] + [3, 0, 2, 4, 1] * 4  # the first candle has no change
+
+
+def test_price_limits_ignore_everything_after_the_training_period():
+    changes = np.random.default_rng(0).normal(size=150)
+    # 101 training candles have 100 changes
+    np.testing.assert_array_equal(cam.PriceLimits(changes, 101), cam.PriceLimits(changes[:100], 101))
+    changed = np.concatenate([changes[:100], changes[100:] * 100])
+    np.testing.assert_array_equal(cam.PriceLimits(changed, 101), cam.PriceLimits(changes, 101))
+
+
+def test_price_cluster_analysis_finds_what_follows_each_group():
+    fill(200)
+    close = 100 * np.cumprod([1] + [1 + CYCLE[i % 5] for i in range(199)])
+    dsh.cursor.executemany("UPDATE rawData_1h_s SET close = ? WHERE openTime = ?", [(c, i) for i, c in enumerate(close)])
+    result = cam.AnalysePriceClusters("1h", 101, minSize=5, testStart=150)
+    assert len(result["labels"]) == 200
+    for period in (result, result["test"]):
+        assert period["transitions"].argmax(axis=1).tolist() == [2, 3, 4, 0, 1]
+        np.testing.assert_allclose(period["transitions"].max(axis=1), 1)
+        np.testing.assert_allclose(period["priceChange"]["mean"], [0.0, 0.03, 0.05, -0.05, -0.03], atol=1e-9)
+    assert result["test"]["transitionCounts"].sum() == 49
+
+
 # ---- Training compared with test
 
 @pytest.mark.parametrize("training, test, direction", [
@@ -209,7 +246,8 @@ def test_report_shows_training_next_to_test(capsys):
     # 598 samples : candles 1 to 598. The training part ends in candle 419 and the test part starts in candle 509
     assert "1h: clusters fitted on the first 420 candles, test on the 91 candles from 509 on" in report
     assert all(f"{space}: 2 clusters" in report for space in cam.SPACES)
-    assert report.count("0% -> 0%") == report.count("100% -> 100%") == 6  # each cluster always goes to the other one
+    natural = report[:report.index("Price: ")]
+    assert natural.count("0% -> 0%") == natural.count("100% -> 100%") == 6  # each cluster always goes to the other one
 
 
 def test_report_confirms_a_planted_direction(capsys):
@@ -218,7 +256,7 @@ def test_report_confirms_a_planted_direction(capsys):
     dsh.cursor.execute("UPDATE rawData_1h_s SET close = 100 + 10 * (rowid % 2)")
     cam.main(["--interval", "1h"])
     clusters = [line for line in capsys.readouterr().out.splitlines() if line.endswith((" up", " down"))]
-    assert len(clusters) == 6
+    assert len(clusters) == 8  # two in each space and the two price groups that exist
     for line in clusters:
         assert ("-9.091% -> -9.091%" in line) == line.endswith("down")
 
@@ -232,6 +270,16 @@ def test_report_ends_with_the_cluster_of_the_last_candle(capsys):
     for name, model in cam.FitClusterSpaces("1h", 420).items():
         last = cam.AssignClusters(model, dsh.GetDataArray_SQL_AllCols(cam.SPACES[name] + "1h_s"))[-1]
         assert f"{name}: cluster {last}, next one: {1 - last} 100%, {last} 0%" in report
+
+
+def test_report_includes_the_price_sorted_clusters(capsys):
+    close = fill(600)
+    cam.main(["--interval", "1h"])
+    report = capsys.readouterr().out
+    change = np.array(close[1:]) / np.array(close[:-1]) - 1
+    limits = cam.PriceLimits(change, 420)
+    assert "Price: 5 clusters, from the largest falls to the largest rises, limits " + ", ".join(f"{x:.3%}" for x in limits) in report
+    assert f"Price: cluster {cam.PriceClusters(change, limits)[-1]}, next one: " in report
 
 
 def test_report_says_when_the_last_candle_has_no_cluster(capsys):
