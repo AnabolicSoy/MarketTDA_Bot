@@ -8,6 +8,7 @@ import dataProcessingModule as dpm
 import clusterAnalysisModule as cam
 import TopologyModule as tpm
 import os 
+from datetime import datetime,timezone
 from keras import optimizers
 from sklearn.linear_model import LinearRegression
 
@@ -520,7 +521,13 @@ def ReportModel(name):
     else:
         print(name, "can not be evaluated without its sample arrays, delete NN/" + str(name) + " and run again to train it with the current data")
 
-    print(name, PredictNextCandle(name))
+    prediction = PredictNextCandle(name)
+
+    interval = ReadMetaData(name)['modelTimeInerval']
+
+    nextOpen = dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime')[-1][0] + dsh.INTERVAL_MS[interval]
+
+    print(name, prediction, "for the candle of", datetime.fromtimestamp(nextOpen/1000,timezone.utc).strftime('%Y-%m-%d %H:%M UTC'))
 
 
 if __name__ == "__main__":

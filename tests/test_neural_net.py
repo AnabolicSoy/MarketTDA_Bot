@@ -312,6 +312,27 @@ def test_report_shows_the_evaluation_and_the_prediction(capsys):
     assert "m {'DP': " in out
 
 
+def test_report_says_which_candle_is_predicted(capsys):
+    fill("proc_Ord0_Data_1h_s", predictable_candles(100))
+    start = 1_767_571_200_000  # 05/01/2026 00:00 UTC
+    fill("rawData_1h_s", [[1] * 7 + [start + i * 3_600_000] for i in range(100)])
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    capsys.readouterr()
+    nnm.ReportModel("m")
+    assert "for the candle of 2026-01-09 04:00 UTC" in capsys.readouterr().out
+
+
+def test_report_without_candles_gives_the_reason():
+    fill_processed(predictable_candles(100))
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
+    dsh.DeleteLibrary_SQL("rawData_1h_s")
+    with pytest.raises(ValueError, match="not enough candles"):
+        nnm.ReportModel("m")
+
+
 def test_report_without_the_sample_arrays_still_predicts(capsys):
     # They are not in git, so a fresh clone only has the trained model
     fill_processed(predictable_candles(100))
