@@ -1,5 +1,7 @@
 import os
 import random
+import shutil
+import sys
 import tempfile
 
 import matplotlib
@@ -9,10 +11,20 @@ matplotlib.use("Agg")
 
 # The modules resolve the database from the working directory at import time,
 # so move to a temporary one before any test imports them.
+_startdir = os.getcwd()
 _workdir = tempfile.mkdtemp(prefix="market_oracle_tests_")
 os.mkdir(os.path.join(_workdir, "SQLite"))
 os.mkdir(os.path.join(_workdir, "NN"))
 os.chdir(_workdir)
+
+
+def pytest_unconfigure(config):
+    # Windows does not delete the current directory nor an open database
+    dsh = sys.modules.get("dataSourceHandler")
+    if dsh:
+        dsh.dataBase.close()
+    os.chdir(_startdir)
+    shutil.rmtree(_workdir, ignore_errors=True)
 
 
 class FakeLabel:
