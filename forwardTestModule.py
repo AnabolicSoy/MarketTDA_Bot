@@ -5,7 +5,7 @@
 The backtests of December 2026 found a weak signal that was gone by the end of 2021, and that lasted
 longest in XRP, ADA and DOGE. Only new candles can tell whether it is back, and only if nothing is
 tuned on them: the plan below was fixed on 2026-12-23. Changing it after seeing results makes them
-worthless.
+worthless. If the tests say that the code no longer runs that plan, run this from commit 478b289.
 
 XRP, ADA and DOGE are judged together, as one portfolio, so there is a single verdict. It comes when
 the period is over and is the same whenever it is asked for; until then the numbers are provisional.

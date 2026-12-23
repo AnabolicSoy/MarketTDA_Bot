@@ -34,6 +34,27 @@ def pair(returns, *positionsBySeed):
             "dates": np.arange(len(returns) + 1)}
 
 
+# ---- the plan, fixed on 2026-12-23
+# If one of these two fails, the code no longer runs that plan: run the forward test from commit 478b289 instead
+
+def test_the_plan_is_the_one_that_was_fixed():
+    assert fwd.CANDIDATES == ("XRPUSDT", "ADAUSDT", "DOGEUSDT")
+    assert [str(np.datetime64(time, "ms")) for time in (fwd.START, fwd.END)] == ["2026-12-22T00:00:00.000", "2027-06-22T00:00:00.000"]
+    assert (fwd.TRAIN_CANDLES, fwd.RETRAIN_EVERY) == (8000, 2000)
+    assert fwd.SETTINGS == bt.Settings(interval="1h", inputs=("P0", "S"), horizon=1, fee=0.001, seeds=11,
+                                       maxEpochs=100, patience=10, randomRuns=500)
+    assert (bt.HIDDEN_LAYERS, bt.LEARNING_RATE, bt.BATCH_SIZE, bt.MIN_TRADES) == ([10, 10, 10, 10], 0.001, 32, 30)
+
+
+def test_the_networks_still_get_the_inputs_of_the_plan():
+    features = bt.buildSamples(candles(400), "1h", ("P0", "S")).features
+    assert features.shape == (391, 28)  # 14 columns of the decision candle and the same 14 of the previous one
+    np.testing.assert_allclose(features[:, :14].mean(axis=0), [
+        101.018074, 100.012511, 100.497764, 99.4966472, 136.465081,
+        101.007832, 1.24313183, 1.00210629, 99.9900831, 141.176358,
+        0.999994146, 2.69350571, 3.0814172, 3.22176306], rtol=1e-7)
+
+
 # ---- one pair
 
 def test_every_candle_from_the_start_is_traded_by_networks_that_only_saw_earlier_ones(plan):
