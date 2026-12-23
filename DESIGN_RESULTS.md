@@ -29,6 +29,7 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Hyperspace Paths | Step, net distance, straightness, turn, spread and dimensions of one-day paths, with and without overlap | 1 of 72 comparisons with the price holds, barely, and not on 15m or without overlap. On the range, nothing |
 | 15m simplex of each hour | The distances of the program (`VTM`, `VTV`), both versions of `avgDist` in the 5D space, and the mean range of the four candles | Distances: nothing. Mean range: **helps** |
 | Vector bundle | Forecasts from the nearest candles in the base space (`DOC`, `DHL`), with and without the fiber; distance to the mean of the fiber, and its spread | Nothing |
+| Fibers that follow a path and do not cross (the goal in the README) | 25 fibers over the base space, rebuilt every month from the last 180 days. Measures: the place of each candle on its path, its distance to it, its steps along it and what a loop in the base space adds | Such fibers exist: a path explains 39% of the spread of its fiber (21% by chance), and neighboring fibers run side by side in 85% of the points (34% by chance). But they say nothing about the next range or price |
 | Tangent space | Number of dimensions of the cloud around each candle | 6 to 10 out of 21, and fewer before large moves, but nothing beyond the formula |
 | Weighted point cloud | The last 24 candles, weighted by volume, and the 15m candles of the day, with the least traded ones entering the cloud later | Nothing |
 | Matrix operators | The three in `operatorAnalysis` | No relation with the direction. On the range, a gain of 0.5% in the test that validation does not confirm |
@@ -72,7 +73,7 @@ Everything is in the branch `rui-branch`:
 - `NeuralNetModule.py` and the folder `NN`: networks and range formula. The ranges of the 15m candles are the data type `Q`.
 - `backtestModule.py` and `forwardTestModule.py`: trading.
 
-The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale and genetic search.
+The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, fibers with a path, tangent space, weighted cloud, operators, macro clusters, stability zone model, network on raw candles, 4h scale and genetic search.
 
 ## What is still missing
 
