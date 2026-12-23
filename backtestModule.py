@@ -345,17 +345,20 @@ def equityCurve(positions, returns, fee):
     return np.concatenate([[1.0], np.cumprod(growth)])
 
 
-def computeMetrics(positions, returns, fee, candlesPerYear):
-    equity = equityCurve(positions, returns, fee)
+def equityMetrics(equity, candlesPerYear):
     changes = equity[1:] / equity[:-1] - 1
     deviation = changes.std(ddof=1)
     return {
         "equity": equity,
         "netReturn": equity[-1] - 1,
         "maxDrawdown": (1 - equity / np.maximum.accumulate(equity)).max(),
-        "trades": int(tradeEdges(positions)[0].sum()),
         "sharpe": changes.mean() / deviation * np.sqrt(candlesPerYear) if deviation > 0 else np.nan,
     }
+
+
+def computeMetrics(positions, returns, fee, candlesPerYear):
+    return {**equityMetrics(equityCurve(positions, returns, fee), candlesPerYear),
+            "trades": int(tradeEdges(positions)[0].sum())}
 
 
 def randomPositions(positions, rng):
@@ -372,17 +375,15 @@ def randomPositions(positions, rng):
     return np.repeat(np.arange(len(runs)) % 2 == 1, runs)
 
 
-def compareWithRandom(positions, returns, settings, seed):
-    rng = np.random.default_rng(seed)
-    bandAt = np.linspace(0, len(returns), 500, dtype=int)  # enough points to draw the band
-    curves = np.array([equityCurve(randomPositions(positions, rng), returns, settings.fee)[bandAt]
-                       for _ in range(settings.randomRuns)])
+def compareWithRandom(equity, randomEquity, randomRuns):
+    """randomEquity() gives the equity curve of another random strategy every time."""
+    bandAt = np.linspace(0, len(equity) - 1, 500, dtype=int)  # enough points to draw the band
+    curves = np.array([randomEquity()[bandAt] for _ in range(randomRuns)])
     final = curves[:, -1]
-    own = equityCurve(positions, returns, settings.fee)[-1]
-    asGood = np.sum(final >= own * (1 - 1e-12))  # ties count, despite rounding
+    asGood = np.sum(final >= equity[-1] * (1 - 1e-12))  # ties count, despite rounding
     return {
         "randomReturn": np.median(final) - 1,
-        "randomPValue": (1 + asGood) / (1 + settings.randomRuns),
+        "randomPValue": (1 + asGood) / (1 + randomRuns),
         "randomBand": np.percentile(curves, [5, 95], axis=0),
         "bandAt": bandAt,
     }
@@ -390,13 +391,8 @@ def compareWithRandom(positions, returns, settings, seed):
 
 ## Backtest -----------------------------------------------------------------------------------
 
-def runBacktest(rows, settings, periodRows=None, funding=None):
-    """periodRows: the 15m and 1h candles by interval, only needed for the topology inputs.
-    funding: what fetchFundingRates gives, only needed for the F input.
-    """
-    samples = buildSamples(rows, settings.interval, settings.inputs, periodRows, settings.horizon, funding)
-    windows = walkForwardWindows(len(samples.features), settings.trainBlocks, settings.testBlocks)
-    networks = SeedNetworks(samples.features.shape[1], settings)
+def runWindows(rows, samples, windows, settings, networks):
+    """Trains and trades the windows, which must end at the newest sample of these rows."""
     predictions = walkForwardPredict(samples, windows, networks.fitPredict, settings.horizon)
 
     actual = samples.nextReturns[windows[0][1]:]
@@ -405,9 +401,17 @@ def runBacktest(rows, settings, periodRows=None, funding=None):
     runs = []
     for seed, predicted in enumerate(predictions):
         positions = positionsFromPredictions(predicted, settings.fee, settings.horizon)
+        metrics = computeMetrics(positions, actual, settings.fee, 365 * candlesPerDay)
+        rng = np.random.default_rng(seed)
+
+        def randomEquity():
+            return equityCurve(randomPositions(positions, rng), actual, settings.fee)
+
         runs.append({
-            **computeMetrics(positions, actual, settings.fee, 365 * candlesPerDay),
-            **compareWithRandom(positions, actual, settings, seed),
+            **metrics,
+            **compareWithRandom(metrics["equity"], randomEquity, settings.randomRuns),
+            "predictions": predicted,
+            "positions": positions,
             "correlation": np.corrcoef(predicted, targets)[0, 1],
         })
 
@@ -416,9 +420,19 @@ def runBacktest(rows, settings, periodRows=None, funding=None):
     return {
         "runs": runs,
         "buyAndHold": computeMetrics(np.ones(len(actual), bool), actual, settings.fee, 365 * candlesPerDay),
+        "returns": actual,
         "dates": np.array(closeTimes, "datetime64[ms]"),  # of each point of the equity curves
         "block": windows[0][2] - windows[0][1],
     }
+
+
+def runBacktest(rows, settings, periodRows=None, funding=None):
+    """periodRows: the 15m and 1h candles by interval, only needed for the topology inputs.
+    funding: what fetchFundingRates gives, only needed for the F input.
+    """
+    samples = buildSamples(rows, settings.interval, settings.inputs, periodRows, settings.horizon, funding)
+    windows = walkForwardWindows(len(samples.features), settings.trainBlocks, settings.testBlocks)
+    return runWindows(rows, samples, windows, settings, SeedNetworks(samples.features.shape[1], settings))
 
 
 MEDIAN_COLUMNS = ("netReturn", "maxDrawdown", "trades", "sharpe", "randomReturn", "randomPValue", "correlation")
@@ -483,7 +497,7 @@ def printReport(result, settings):
     print("Verdict: signal worth pursuing" if hasSignal else "Verdict: no usable signal, " + "; ".join(reasons))
 
 
-def saveChart(result, settings, path):
+def saveChart(result, settings, path, title=None):
     runs = sorted(result["runs"], key=lambda run: run["netReturn"])
     median = runs[len(runs) // 2]
     buyAndHold, dates = result["buyAndHold"], result["dates"]
@@ -502,9 +516,10 @@ def saveChart(result, settings, path):
     ax.plot(dates, percent(median["equity"]), color="#257de0", linewidth=2,
             label=f"Network, median seed {median['netReturn']:+.1%}")
 
-    title = f"BTCUSDT {settings.interval}: return on unseen data, after {settings.fee:.2%} fee per side"
-    if (settings.inputs, settings.horizon) != (Settings.inputs, Settings.horizon):
-        title += f"\ninputs {'+'.join(settings.inputs)}, horizon {settings.horizon}"
+    if title is None:
+        title = f"BTCUSDT {settings.interval}: return on unseen data, after {settings.fee:.2%} fee per side"
+        if (settings.inputs, settings.horizon) != (Settings.inputs, Settings.horizon):
+            title += f"\ninputs {'+'.join(settings.inputs)}, horizon {settings.horizon}"
     ax.set_title(title, loc="left", color="#191919")
     ax.set_ylabel("Net return (%)", color="#666666")
     ax.tick_params(colors="#666666", length=0)

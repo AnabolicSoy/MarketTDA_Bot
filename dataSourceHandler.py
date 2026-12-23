@@ -219,14 +219,14 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
     return response.json()
 
 
-def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false): # candles with startTime <= openTime <= endTime, oldest first
+def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false, symbol='BTCUSDT'): # candles with startTime <= openTime <= endTime, oldest first
 
     rows = []
 
     while startTime <= endTime:
 
         page = GetBinance('/klines', {
-            'symbol': 'BTCUSDT',
+            'symbol': symbol,
             'interval': time_interval,
             'startTime': startTime,
             'endTime': endTime,
@@ -241,7 +241,7 @@ def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false): # 
 
         startTime = page[-1][0] + 1  # both bounds are inclusive
 
-    print(f"{time_interval} : {len(rows)} candles downloaded")
+    print(f"{symbol} {time_interval} : {len(rows)} candles downloaded")
 
     return rows
 
