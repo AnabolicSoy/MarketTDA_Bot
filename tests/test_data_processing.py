@@ -45,6 +45,52 @@ def anomaly_rows(volumes, trade_counts):
     return [["1", "1", "1", "1", str(v), t, "1"] for v, t in zip(volumes, trade_counts)]
 
 
+def expected_row(rows, x):
+    """Every processed column at row x, written from its definition and not from the module."""
+    o, h, l, c, v, t, k = np.array(rows, dtype=float).T[:7]
+    tmr = (v - k) / k  # maker volume / taker volume
+
+    def average(values, n, at=x):
+        return values[at - n + 1:at + 1].mean()
+
+    def angle(n):
+        return math.atan(average(c, n) / average(c, n, x - 1) * 100 - 100)
+
+    def primitives(i):
+        return [h[i] / l[i] * 100, o[i] / c[i] * 100, h[i] / o[i] * 100, l[i] / c[i] * 100, v[i] / v[i - 1] * 100]
+
+    e = dict(zip(("DHL", "DOC", "DHO", "DLC", "DV"), primitives(x)))
+    e.update(DP=c[x] / c[x - 1] * 100, DTC=t[x] / t[x - 1] * 100, DTMR=tmr[x] / tmr[x - 1])
+    e.update({f"DVM{n}": v[x] / average(v, n) * 100 for n in (7, 8, 25, 50, 100, 200)})
+    e.update({f"DTMRMA{n}": tmr[x] / average(tmr, n) for n in (7, 8, 14, 21)})
+    e.update(AVPT=v[x] / t[x], PCPT=(c[x] / o[x] * 100 - 100) / t[x])
+    e.update(DHOLC=e["DHO"] / e["DLC"], DHLOC=e["DHL"] / e["DOC"])
+    e.update(DPAT7MA30MA=angle(7) / angle(30) * 100 - 100, DAAT7MA30MA=angle(7) - angle(30))
+    e.update(EDP=math.dist(primitives(x - 1), primitives(x)))
+    for name, values in (("close", c), ("volume", v), ("tradeCount", t), ("makerVolume", k)):
+        e[f"{name}_SOD"] = (values[x] / values[x - 1]) / (values[x - 1] / values[x - 2])
+    # (DV, DTMR) through a 2x2 matrix of the price ratios, then through (AVPT, PCPT)
+    for name, (a, b, c_, d) in (("OpA_1", ("DHL", "DOC", "DHO", "DLC")), ("OpA_2", ("DHO", "DOC", "DHL", "DLC")),
+                                ("OpA_3", ("DHL", "DLC", "DHO", "DOC"))):
+        e[name] = ((e["DV"] * e[a] + e["DTMR"] * e[b]) * e["AVPT"] + (e["DV"] * e[c_] + e["DTMR"] * e[d]) * e["PCPT"])
+    return e
+
+
+@pytest.mark.parametrize("interval", ["1d", "1h", "15m"])
+def test_every_processed_column_follows_its_definition(oracle, interval):
+    rows = make_candles(220, HOUR, seed=7)
+    oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
+    oracle.dsh.AddData2DArray_SQL(f"rawData_{interval}_s", rows)
+    oracle.ProcessInterval(interval)
+    for x in (205, 219):
+        expected = expected_row(rows, x)
+        for name in ("proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta", "operatorAnalysis"):
+            table = f"{name}_{interval}_s"
+            columns = [c[1] for c in oracle.dsh.dataBase.execute(f"PRAGMA table_info({table})")]
+            stored = dict(zip(columns, oracle.dsh.GetDataArray_SQL_AllCols(table)[x]))
+            assert stored == pytest.approx({c: expected[c] for c in columns}, rel=1e-6), (table, x)
+
+
 def test_standard_deviation():
     assert dpm.computeStandardDeviation([2, 4, 4, 4, 5, 5, 7, 9]) == pytest.approx(2)
 
@@ -118,6 +164,12 @@ def test_anomaly_detector_compares_each_candle_with_the_previous_one():
     assert dpm.tradeCountAnomalyDetector(rows) == pytest.approx([np.nan, np.nan, 2, 2, 1], nan_ok=True)
 
 
+@pytest.mark.parametrize("last_trade_count, flag", [(300, 0), (10, 3)])
+def test_anomaly_detector_when_both_changes_are_large(last_trade_count, flag):
+    rows = anomaly_rows([100, 100, 100, 300], [100, 100, 100, last_trade_count])
+    assert dpm.tradeCountAnomalyDetector(rows)[3] == flag  # 0 : same direction, 3 : opposite directions
+
+
 def test_anomaly_detector_does_not_use_later_candles():
     rows = make_candles(60, HOUR)
     np.testing.assert_array_equal(dpm.tradeCountAnomalyDetector(rows)[:30], dpm.tradeCountAnomalyDetector(rows[:30]))
@@ -187,6 +239,17 @@ def test_correlation_of_a_linear_relation_is_one():
 
 def test_correlation_with_a_constant_series_is_undefined():
     assert math.isnan(dpm.computeCov([1, 2, 3], [5, 5, 5], True))
+    assert math.isnan(dpm.computeCov([0.1] * 3, [0.1] * 3, True))  # their average is not exactly 0.1
+
+
+def test_correlation_without_enough_pairs_is_undefined():
+    assert math.isnan(dpm.computeCov([np.nan, np.nan], [1, 2], True))
+    assert math.isnan(dpm.computeCov([1, np.nan], [1, 2], False))
+
+
+def test_correlation_refuses_series_of_different_lengths():
+    with pytest.raises(ValueError):
+        dpm.computeCov([1, 2, 3], [1, 2], True)
 
 
 def test_correlation_ignores_pairs_with_missing_values():
@@ -207,10 +270,43 @@ def test_processed_tables_store_null_instead_of_infinity(oracle):
     assert nested[0][0] is None and nested[1][0] is not None
 
 
-@pytest.mark.parametrize("name", ["ProcessAllData", "PrintRawData", "PrintProcData", "DebugFunc_1"])
-def test_output_does_not_dump_the_data(oracle, capsys, name):
+def test_failed_processing_does_not_leave_old_results(oracle, monkeypatch):
+    oracle.ProcessAllData()
+
+    def fail(*args):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(oracle.dsh, "AddData2DArray_SQL", fail)
+    with pytest.raises(RuntimeError):
+        oracle.ProcessAllData()
+    for table in PROCESSED_TABLES:
+        assert oracle.dsh.GetDataArray_SQL_AllCols(table) == [], table
+
+
+def test_correlations_do_not_depend_on_stale_processed_data(oracle, capsys):
+    def correlations():
+        capsys.readouterr()
+        oracle.DebugFunc_2()
+        return [line for line in capsys.readouterr().out.splitlines() if line.startswith(" operator")]
+
+    oracle.ProcessAllData()
+    # an import that also adds older candles, without processing them
+    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_1h_s", make_candles(90, HOUR, 5))
+    before = correlations()
+    oracle.dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
+    oracle.ProcessInterval("1h")
+    assert len(before) == 3 and before == correlations()
+
+
+# rows : of the smallest table that the function reads completely
+@pytest.mark.parametrize("name, rows", [("ProcessAllData", 240), ("PrintRawData", 60), ("PrintProcData", 60),
+                                        ("DebugFunc_1", 60)])
+def test_output_does_not_dump_the_data(oracle, capsys, name, rows):
     if name != "ProcessAllData":
         oracle.ProcessAllData()
         capsys.readouterr()
     getattr(oracle, name)()
-    assert max(map(len, capsys.readouterr().out.splitlines()), default=0) < 200
+    lines = capsys.readouterr().out.splitlines()
+    assert max(map(len, lines), default=0) < 200
+    assert len(lines) < rows  # nor one line per candle

@@ -158,9 +158,13 @@ def computeCov(X,Y,normalizeData): # if data is normalized then its no longer Co
     print("computeCov")
 
     # only the positions where both series have a value
-    pairs = [ (x,y) for x,y in zip(X,Y) if not (np.isnan(x) or np.isnan(y)) ]
+    pairs = [ (x,y) for x,y in zip(X,Y,strict = True) if not (np.isnan(x) or np.isnan(y)) ]
     X = [ x for x,y in pairs ]
     Y = [ y for x,y in pairs ]
+
+    # not defined with fewer than two pairs, nor the correlation with a series that never changes
+    if len(pairs) < 2 or ( normalizeData and ( min(X) == max(X) or min(Y) == max(Y) ) ):
+        return np.nan
 
     length = len(X)
     #print(len(X))

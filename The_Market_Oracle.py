@@ -82,12 +82,18 @@ def StoreColumns(tableName,columns): # one list per column of the table
     dsh.AddData2DArray_SQL(tableName,list(zip(*columns)))
 
 
-def ProcessInterval(interval):
+def ClearProcessedData(): # before any step, so a failure leaves empty tables and not old results
+
+    for interval in INTERVALS:
+        for table in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis"):
+            dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
+
+    dsh.DeleteLibrary_SQL("nestedVertexComputation_1h_15min_s")
+
+
+def ProcessInterval(interval): # adds to the tables, clear them first
 
     print(f"ProcessInterval --- {interval}")
-
-    for table in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis"):
-        dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
 
     rawData = dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
 
@@ -111,8 +117,6 @@ def OpenTimes(interval):
 
 
 def ProcessNestedVertex():
-
-    dsh.DeleteLibrary_SQL("nestedVertexComputation_1h_15min_s")
 
     StoreColumns("nestedVertexComputation_1h_15min_s",dpm.nestedVertexComputation_1h_to_15m(
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , OpenTimes('1h') ,
@@ -139,6 +143,8 @@ def ProcessTopology():
 def ProcessAllData():
 
     print("ProcessAllData --- Start")
+
+    ClearProcessedData()
 
     for interval in INTERVALS:
         ProcessInterval(interval)
@@ -256,15 +262,18 @@ def DebugFunc_2():
 
        print(" === ZeroOrderIndicators_1h ")
 
-       A,B,C,D,E,*ignore = dpm.ZeroOrderIndicators_1h( dsh.GetDataArray_SQL_AllCols("rawData_1h_s") )
+       # everything comes from the same candles, the processed tables can be older than the raw data
+       rawData = dsh.GetDataArray_SQL_AllCols("rawData_1h_s")
+
+       zeroOrder = dpm.ZeroOrderIndicators_1h(rawData)
 
        print(" === FirstOrderIndicators ")
 
-       avgVolPerTrade, priceChangePerTrade,ignore,ignore,ignore,ignore,ignore, = dpm.FirstOrderIndicators(dsh.GetDataArray_SQL_AllCols("rawData_1h_s") , A , B , C, D, E )
-      
-       print(" === GetDataArray_SQL_AllCols ")
-       
-       output_1,output_2,output_3 = dpm.operatorAnalysis( dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , avgVolPerTrade  , priceChangePerTrade , '1h' )
+       avgVolPerTrade,priceChangePerTrade,*ignore = dpm.FirstOrderIndicators(rawData,*zeroOrder[:5])
+
+       print(" === operatorAnalysis ")
+
+       output_1,output_2,output_3 = dpm.operatorAnalysis( list(zip(*zeroOrder)) , avgVolPerTrade , priceChangePerTrade , '1h' )
      
        #print(" ---------------------------------------- ")
        
@@ -277,7 +286,7 @@ def DebugFunc_2():
        #print(output_3)
        #print(" ---------------------------------------- ")
 
-       pastPriceDelta   = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols("rawData_1h_s"))
+       pastPriceDelta   = dpm.InterUnitPriceDelta_01(rawData)
        
        X = []
        Z = []
