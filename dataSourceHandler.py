@@ -12,6 +12,8 @@ import json
 
 import os 
 
+import time
+
 
 
 baseAdress = os.getcwd()
@@ -65,54 +67,55 @@ def startupSQLiteDataSources():
 
     cursor_.execute("BEGIN IMMEDIATE")   # all the tables or none, if the program closes half-way. A second program waits for the first
 
-    if cursor_.execute("SELECT name FROM sqlite_master WHERE name='rawData_1d_s'").fetchone() is None:
+    # old versions could be closed before the last table: what they left has no rows, so it is only completed
+    if cursor_.execute("SELECT name FROM sqlite_master WHERE name='persistenceDistance_1w'").fetchone() is None:
 
 
          # SPOT
-         cursor_.execute(f"CREATE TABLE rawData_1d_s({RAW_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_1d_s({RAW_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE rawData_1d_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_1d_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
 
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_1d_s(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21,DP,DTC)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_1d_s(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21,DP,DTC)")
          
-         cursor_.execute("CREATE TABLE proc_Ord1_Data_1d_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord1_Data_1d_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
 
-         cursor_.execute("CREATE TABLE secondOrderDelta_1d_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS secondOrderDelta_1d_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
 
-         cursor_.execute("CREATE TABLE operatorAnalysis_1d_s(OpA_1,OpA_2,OpA_3)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS operatorAnalysis_1d_s(OpA_1,OpA_2,OpA_3)")
          
 
          
-         cursor_.execute(f"CREATE TABLE rawData_1h_s({RAW_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_1h_s({RAW_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE rawData_1h_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_1h_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
 
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_1h_s(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8,DP,DTC)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_1h_s(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8,DP,DTC)")
 
-         cursor_.execute("CREATE TABLE proc_Ord1_Data_1h_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord1_Data_1h_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
 
-         cursor_.execute("CREATE TABLE secondOrderDelta_1h_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS secondOrderDelta_1h_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
 
-         cursor_.execute("CREATE TABLE operatorAnalysis_1h_s(OpA_1,OpA_2,OpA_3)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS operatorAnalysis_1h_s(OpA_1,OpA_2,OpA_3)")
          
-         cursor_.execute("CREATE TABLE nestedVertexComputation_1h_15min_s(VTM,VTV,VTM_VTV_Delta)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS nestedVertexComputation_1h_15min_s(VTM,VTV,VTM_VTV_Delta)")
 
 
 
-         cursor_.execute(f"CREATE TABLE rawData_15m_s({RAW_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_15m_s({RAW_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE rawData_15m_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_15m_meta_s(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
       
          
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_15m_s(DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_15m_s(DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC)")
 
-         cursor_.execute("CREATE TABLE proc_Ord1_Data_15m_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord1_Data_15m_s(AVPT,PCPT,DHOLC,DHLOC,DPAT7MA30MA,DAAT7MA30MA,EDP)")
 
-         cursor_.execute("CREATE TABLE secondOrderDelta_15m_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS secondOrderDelta_15m_s(close_SOD,volume_SOD,tradeCount_SOD,makerVolume_SOD)")
 
-         cursor_.execute("CREATE TABLE operatorAnalysis_15m_s(OpA_1,OpA_2,OpA_3)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS operatorAnalysis_15m_s(OpA_1,OpA_2,OpA_3)")
 
 
 
@@ -130,25 +133,25 @@ def startupSQLiteDataSources():
              """)
 
          # FUTURES
-         cursor_.execute(f"CREATE TABLE rawData_1d_f({RAW_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_1d_f({RAW_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE rawData_1d_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_1d_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_1d_f(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21)")
-
-
-         cursor_.execute(f"CREATE TABLE rawData_1h_f({RAW_COLUMNS})")
-
-         cursor_.execute("CREATE TABLE rawData_1h_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
-
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_1h_f(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_1d_f(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21)")
 
 
-         cursor_.execute(f"CREATE TABLE rawData_15m_f({RAW_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_1h_f({RAW_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE rawData_15m_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_1h_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
 
-         cursor_.execute("CREATE TABLE proc_Ord0_Data_15m_f(DHL,DOC,DHO,DLC,DV,DTMR)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_1h_f(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8)")
+
+
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS rawData_15m_f({RAW_COLUMNS})")
+
+         cursor_.execute("CREATE TABLE IF NOT EXISTS rawData_15m_meta_f(lastUpdateDate,lastEndTime,rawDataCount,processedDataCount)")
+
+         cursor_.execute("CREATE TABLE IF NOT EXISTS proc_Ord0_Data_15m_f(DHL,DOC,DHO,DLC,DV,DTMR)")
 
 
          cursor_.execute("""
@@ -165,13 +168,13 @@ def startupSQLiteDataSources():
              """)
 
 
-         cursor_.execute("CREATE TABLE meta_PDD_1d(lastUpdateDate,dataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS meta_PDD_1d(lastUpdateDate,dataCount)")
 
-         cursor_.execute(f"CREATE TABLE persistenceDistance_1d({PERSISTENCE_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS persistenceDistance_1d({PERSISTENCE_COLUMNS})")
 
-         cursor_.execute("CREATE TABLE meta_PDD_1w(lastUpdateDate,dataCount)")
+         cursor_.execute("CREATE TABLE IF NOT EXISTS meta_PDD_1w(lastUpdateDate,dataCount)")
 
-         cursor_.execute(f"CREATE TABLE persistenceDistance_1w({PERSISTENCE_COLUMNS})")
+         cursor_.execute(f"CREATE TABLE IF NOT EXISTS persistenceDistance_1w({PERSISTENCE_COLUMNS})")
 
          
          cursor_.execute("""
@@ -230,7 +233,50 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
     return response.json()
 
 
-def onPage(time_interval, count): # called after each downloaded page, the window replaces it to show the progress
+RETRY_WAITS = [1,2,4,8]  # seconds before each new attempt
+
+LONGEST_WAIT = 120       # seconds, if Binance asks for more the download fails
+
+
+def SecondsToWait(error, wait): # wait : planned for this attempt. None if trying again is no use
+
+    if error.response is None:  # no answer, or it was cut
+        return wait
+
+    status = error.response.status_code
+
+    if status == 429:  # too many requests. 418 is a ban, that new requests make longer
+        asked = error.response.headers.get('Retry-After', '')
+        wait = max( wait , int(asked) if asked.isdigit() else 0 )  # Binance sends seconds, HTTP also allows a date
+        return wait if wait <= LONGEST_WAIT else None
+
+    return wait if status >= 500 else None
+
+
+def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries again after a passing failure, onWait is called every second meanwhile
+
+    for plannedWait in RETRY_WAITS:
+
+        try:
+            return GetBinance(path, params, spot_true_futures_false)
+
+        except (req.HTTPError, req.ConnectionError, req.Timeout, req.exceptions.ChunkedEncodingError) as error:
+
+            wait = SecondsToWait(error, plannedWait)
+
+            if wait is None:
+                raise
+
+            print(f"{error} , trying again in {wait} s")
+
+        for _ in range(wait):
+            time.sleep(1)
+            onWait()
+
+    return GetBinance(path, params, spot_true_futures_false)  # GetBinancePatiently
+
+
+def onPage(time_interval, count): # called after each downloaded page and every second of a wait, the window replaces it to show the progress
 
     pass
 
@@ -241,13 +287,13 @@ def FetchCandles(time_interval, startTime, endTime, spot_true_futures_false, sym
 
     while startTime <= endTime:
 
-        page = GetBinance('/klines', {
+        page = GetBinancePatiently('/klines', {
             'symbol': symbol,
             'interval': time_interval,
             'startTime': startTime,
             'endTime': endTime,
             'limit': PAGE_LIMIT
-        }, spot_true_futures_false)
+        }, spot_true_futures_false, lambda: onPage(time_interval, len(rows)))
 
         # ( open , high , low , close , volume , trade count , taker volume , open time )
         rows += [ [ k[1], k[2], k[3], k[4], k[5], k[8], k[9], k[0] ] for k in page ]
@@ -269,7 +315,19 @@ def HasOpenTime(tableName): # False for old tables: openTime missing, or added l
     return any( col[1] == 'openTime' and col[5] == 1 for col in dataBase.execute(f"PRAGMA table_info({tableName})") )
 
 
-def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None): # all intervals are written in one transaction, or none
+def StoredBounds(tableName): # first and last openTime, None if there are no candles with time
+
+    if not HasOpenTime(tableName):
+        return None, None
+
+    return dataBase.execute(f"SELECT MIN(openTime), MAX(openTime) FROM {tableName}").fetchone()
+
+
+# all intervals are written in one transaction, or none
+# expectedBounds : StoredBounds of each interval when the download was planned
+# returns False, and writes nothing, if another program changed them since then
+
+def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None, expectedBounds={}):
 
     if now is None:
         now = datetime.now().timestamp()*1000
@@ -278,7 +336,11 @@ def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None): # 
 
     with dataBase: # commits, or rolls back on error
 
-        dataBase.execute("BEGIN")
+        dataBase.execute("BEGIN IMMEDIATE")  # waits for a program that is writing, a plain BEGIN fails at the first write
+
+        for time_interval, bounds in expectedBounds.items():
+            if StoredBounds(RawTableName(time_interval, spot_true_futures_false)) != bounds:
+                return False
 
         for time_interval, rows in rowsByInterval.items():
 
@@ -299,7 +361,9 @@ def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None): # 
                 raise RuntimeError(f"Binance returned no {time_interval} candles")
 
             dataBase.execute(f"UPDATE {MetaTableName(time_interval, spot_true_futures_false)} SET lastUpdateDate = ?, lastEndTime = ?, rawDataCount = ?",
-                             (updateDate, lastOpenTime + INTERVAL_MS[time_interval] - 1, count))  # StoreRawData
+                             (updateDate, lastOpenTime + INTERVAL_MS[time_interval] - 1, count))
+
+    return True  # StoreRawData
 
 
 def GetImportWindow(days, spot_true_futures_false): # server time, so a wrong local clock can not let an open candle in
@@ -329,15 +393,12 @@ def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the can
     startTime, now = GetImportWindow(days, spot_true_futures_false)
 
     rowsByInterval = {}
+    bounds = { x : StoredBounds(RawTableName(x, spot_true_futures_false)) for x in time_intervals }
 
     for time_interval in time_intervals:
 
-        table = RawTableName(time_interval, spot_true_futures_false)
         endTime = now - INTERVAL_MS[time_interval]
-        first, last = None, None
-
-        if HasOpenTime(table):
-            first, last = dataBase.execute(f"SELECT MIN(openTime), MAX(openTime) FROM {table}").fetchone()
+        first, last = bounds[time_interval]
 
         if first is None:
             rows = FetchCandles(time_interval, startTime, endTime, spot_true_futures_false)
@@ -347,7 +408,9 @@ def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the can
 
         rowsByInterval[time_interval] = rows
 
-    StoreRawData(rowsByInterval, spot_true_futures_false, False, now)  # UpdateRawData
+    if not StoreRawData(rowsByInterval, spot_true_futures_false, False, now, bounds):
+        print("Another program changed the candles during the download, starting again")
+        UpdateRawData(days, time_intervals, spot_true_futures_false)  # UpdateRawData
 
 
 def GetRawDataSummary(time_interval, spot_true_futures_false):
@@ -408,8 +471,9 @@ def AddData2DArray_SQL(libraryName,data):
         placeholders = ",".join( ["?"] * num_cols )
 
         sql = f"INSERT INTO {libraryName} VALUES ({placeholders})"
-        cursor.executemany(sql, data)
-        dataBase.commit()
+
+        with dataBase:  # commits, or rolls back on error
+            cursor.executemany(sql, data)
         
         print (" AddData --- end")  # AddData2DArray_SQL
 
@@ -448,9 +512,8 @@ def GetDataArray_SQL_AllCols(libraryName):
 
 def SetPersistenceMeta_SQL(period,lastUpdateDate,dataCount):
 
-    cursor.execute(f"UPDATE meta_PDD_{period} SET lastUpdateDate = ?, dataCount = ?",(lastUpdateDate,dataCount))
-
-    dataBase.commit()  # SetPersistenceMeta_SQL
+    with dataBase:
+        cursor.execute(f"UPDATE meta_PDD_{period} SET lastUpdateDate = ?, dataCount = ?",(lastUpdateDate,dataCount))  # SetPersistenceMeta_SQL
 
 
 def DeleteLibrary_SQL(libraryName):
@@ -459,9 +522,8 @@ def DeleteLibrary_SQL(libraryName):
 
     sql = f"DELETE FROM {libraryName}"
 
-    cursor.execute(sql)
-
-    dataBase.commit()
+    with dataBase:
+        cursor.execute(sql)
 
     print (" DelData --- end")  # DeleteLibrary_SQL
 

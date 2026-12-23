@@ -2,6 +2,8 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
+from contextlib import closing
 
 import pytest
 
@@ -20,16 +22,17 @@ NOW = TODAY + 10 * 60 * MINUTE + 20 * MINUTE
 
 
 class FakeResponse:
-    def __init__(self, payload, status=200):
+    def __init__(self, payload, status=200, headers=None):
         self.payload = payload
         self.status_code = status
+        self.headers = headers or {}
 
     def json(self):
         return self.payload
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise dsh.req.HTTPError(f"status {self.status_code}")
+            raise dsh.req.HTTPError(f"status {self.status_code}", response=self)
 
 
 class FakeBinance:
@@ -41,9 +44,15 @@ class FakeBinance:
         self.sessions = []
         self.missing = set()
         self.fail_interval = None
+        self.faults = {}  # by request number, 1 is the server time: what is returned or raised instead of the answer
 
     def get(self, url, params=None, **kwargs):
         self.urls.append(url)
+        fault = self.faults.get(len(self.urls))
+        if isinstance(fault, Exception):
+            raise fault
+        if fault:
+            return fault
         if url.endswith("/time"):
             return FakeResponse({"serverTime": self.now})
         interval = params["interval"]
@@ -106,6 +115,23 @@ def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute(insert, (DAY,))
     db.close()
+
+
+@pytest.mark.parametrize("tables_left", [1, 10, 19])
+def test_start_completes_a_database_that_an_old_version_left_unfinished(binance, tmp_path, monkeypatch, tables_left):
+    # Before the tables were created all at once, closing the first start left some of them, without any row
+    created = [sql for (sql,) in dsh.dataBase.execute("SELECT sql FROM sqlite_master WHERE type='table'")]
+    every = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+    (tmp_path / "SQLite").mkdir()
+    with closing(sqlite3.connect(tmp_path / "SQLite" / "market.db")) as unfinished:
+        for sql in sorted(created, key=lambda sql: "rawData_1d_s" not in sql)[:tables_left]:
+            unfinished.execute(sql)
+    monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))
+    dsh.startupSQLiteDataSources()
+    with closing(sqlite3.connect(tmp_path / "SQLite" / "market.db")) as database:
+        assert database.execute(every).fetchall() == dsh.dataBase.execute(every).fetchall()
+        for (table,) in database.execute(every).fetchall():
+            assert database.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (1 if "meta" in table else 0,)
 
 
 @pytest.mark.parametrize("interval", INTERVALS)
@@ -236,3 +262,146 @@ def test_summary_reports_last_update_candles_and_days(binance):
     assert summary["rawCount"] == count
     assert summary["rawDays"] == pytest.approx(count / 24)
     assert summary["lastUpdate"] == dsh.datetime.fromtimestamp(NOW / 1000).strftime("%d-%m-%Y %H:%M")
+
+
+# ---- failures in the middle of a long import
+
+@pytest.fixture
+def waits(monkeypatch):
+    """The seconds that a download waited, without waiting."""
+    seconds = []
+    monkeypatch.setattr("time.sleep", seconds.append)
+    return seconds
+
+
+@pytest.mark.parametrize("fault", [
+    FakeResponse({"code": -1003}, 429),
+    FakeResponse("<html>Bad gateway</html>", 502),
+    FakeResponse("", 503),
+    dsh.req.ConnectionError("connection reset"),
+    dsh.req.ReadTimeout("no answer"),
+    dsh.req.exceptions.ChunkedEncodingError("the answer was cut"),
+    FakeResponse("", 429, {"Retry-After": "Wed, 23 Dec 2026 23:00:00 GMT"}),  # the other form that HTTP allows
+])
+def test_import_survives_a_passing_failure(binance, waits, fault):
+    binance.faults = {3: fault}
+    dsh.ImportRawData(100, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 100)
+    assert 0 < sum(waits) <= 5
+
+
+def test_import_waits_as_long_as_binance_asks(binance, waits):
+    binance.faults = {3: FakeResponse({"code": -1003}, 429, {"Retry-After": "37"})}
+    dsh.ImportRawData(100, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 100)
+    assert 37 <= sum(waits) < 42
+
+
+@pytest.mark.parametrize("fault", [
+    FakeResponse({"code": -1121}, 400),
+    FakeResponse("", 403),
+    FakeResponse({"code": -1003}, 418, {"Retry-After": "37"}),   # banned, more requests make it longer
+    FakeResponse({"code": -1003}, 429, {"Retry-After": "7200"}),  # nobody waits two hours for a window
+])
+def test_import_gives_up_when_trying_again_is_no_use(binance, waits, fault):
+    binance.faults = {3: fault}
+    with pytest.raises(dsh.req.HTTPError):
+        dsh.ImportRawData(100, ["1h"], True)
+    assert len(binance.urls) == 3 and waits == []
+
+
+def test_import_gives_up_after_some_attempts(binance, waits):
+    dsh.ImportRawData(5, ["1h"], True)
+    binance.faults = {n: dsh.req.ConnectionError("no network") for n in range(5, 100)}
+    with pytest.raises(dsh.req.ConnectionError):
+        dsh.ImportRawData(100, ["1h"], True)
+    assert 2 < len(binance.urls) < 15 and sum(waits) < 60
+    assert open_times("1h") == expected_times("1h", 5)
+
+
+def test_window_answers_while_the_download_waits(binance, waits, monkeypatch):
+    calls = []
+    monkeypatch.setattr(dsh, "onPage", lambda interval, count: calls.append((interval, count)))
+    binance.faults = {3: FakeResponse({"code": -1003}, 429, {"Retry-After": "20"})}
+    dsh.ImportRawData(50, ["1h"], True)
+    assert max(waits) <= 1
+    assert calls.count(("1h", 1000)) >= 20
+
+
+def test_without_network_the_first_request_fails_at_once(binance, waits):
+    # nothing was downloaded yet, so there is nothing to lose
+    binance.faults = {1: dsh.req.ConnectionError("no network")}
+    with pytest.raises(dsh.req.ConnectionError):
+        dsh.ImportRawData(5, ["1h"], True)
+    assert waits == []
+
+
+# ---- two programs on the same database
+
+def database_path():
+    return dsh.dataBase.execute("PRAGMA database_list").fetchone()[2]
+
+
+def test_import_waits_for_another_program_that_is_writing(binance):
+    with closing(sqlite3.connect(database_path(), isolation_level=None, check_same_thread=False)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        release = threading.Timer(.5, other.execute, ["COMMIT"])
+        release.start()
+        try:
+            dsh.ImportRawData(3, ["1h"], True)
+        finally:
+            release.join()
+    assert open_times("1h") == expected_times("1h", 3)
+
+
+def during_the_download(binance, monkeypatch, action):
+    """Runs action once, after this program saw which candles it needs and before it stores them."""
+    pending = [action]
+    monkeypatch.setattr(dsh, "onPage", lambda *page: pending and pending.pop()())
+
+
+def store_elsewhere(sql, rows=()):
+    with closing(sqlite3.connect(database_path())) as other, other:
+        other.executemany(sql, rows) if rows else other.execute(sql)
+
+
+def test_two_updates_at_the_same_time_store_each_candle_once(binance, monkeypatch):
+    dsh.ImportRawData(5, ["1h"], True)
+    binance.now += DAY
+    new = [["1.0", "1.0", "1.0", "1.0", "10", 5, "4", t] for t in expected_times("1h", 5, binance.now) if t > open_times("1h")[-1]]
+    during_the_download(binance, monkeypatch, lambda: store_elsewhere("INSERT INTO rawData_1h_s VALUES (?,?,?,?,?,?,?,?)", new))
+    dsh.UpdateRawData(5, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 6, binance.now)
+
+
+def test_update_leaves_no_hole_if_another_program_shortens_the_data(binance, monkeypatch):
+    dsh.ImportRawData(20, ["1h"], True)
+    during_the_download(binance, monkeypatch, lambda: store_elsewhere(f"DELETE FROM rawData_1h_s WHERE openTime < {TODAY - 2 * DAY}"))
+    dsh.UpdateRawData(40, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 40)
+
+
+# ---- writes that fail
+
+def test_failed_write_stores_none_of_its_rows(binance):
+    with pytest.raises(sqlite3.Error):
+        dsh.AddData2DArray_SQL("meta_PDD_1d", [("first", 1), ("too short",)])
+    dsh.DeleteLibrary_SQL("rawData_1h_s")  # any later write
+    assert dsh.GetDataArray_SQL("meta_PDD_1d", "COUNT(*)") == [(1,)]
+
+
+@pytest.mark.parametrize("write", [
+    lambda: dsh.AddData2DArray_SQL("meta_PDD_1d", [("first", 1), ("too short",)]),
+    lambda: dsh.DeleteLibrary_SQL("rawData_1h_s"),
+    lambda: dsh.SetPersistenceMeta_SQL("1d", "01-12-2025", 0),
+])
+def test_import_works_after_a_failed_write(binance, write):
+    timeout = dsh.dataBase.execute("PRAGMA busy_timeout").fetchone()[0]
+    dsh.dataBase.execute("PRAGMA busy_timeout=1")
+    with closing(sqlite3.connect(database_path(), isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.Error):
+            write()
+    dsh.dataBase.execute(f"PRAGMA busy_timeout={timeout}")
+    dsh.ImportRawData(3, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 3)
