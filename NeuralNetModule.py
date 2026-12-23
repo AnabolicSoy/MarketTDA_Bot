@@ -532,19 +532,20 @@ def ReportModel(name):
 
 if __name__ == "__main__":
 
-    models = {     ## inputs , past candles and output , the V model has less error than DHL_1h
-        'DP_1h'    : (['P0','S'],1,'DP')  ,
-        'DHL_1h'   : (['P0','S'],1,'DHL') ,
-        'DHL_1h_V' : (['V','T'] ,0,'DHL') ,
+    models = {     ## interval , inputs , past candles and output , the V model has less error than DHL_1h
+        'DP_1h'     : ('1h' ,['P0','S'],1,'DP')  ,
+        'DHL_1h'    : ('1h' ,['P0','S'],1,'DHL') ,
+        'DHL_1h_V'  : ('1h' ,['V','T'] ,0,'DHL') ,
+        'DHL_15m_V' : ('15m',['V','T'] ,0,'DHL') ,
     }
 
-    for modelName,(dataTypes,pastCandles,output) in models.items():
+    for modelName,(interval,dataTypes,pastCandles,output) in models.items():
 
         if not os.path.exists(fileAdress + modelName):
 
             keras.utils.set_random_seed(0)
 
-            CreateNewModel(modelName,[10,10,10,10],'relu','1h',dataTypes,pastCandles,[output],'adam','mae','0.001')
+            CreateNewModel(modelName,[10,10,10,10],'relu',interval,dataTypes,pastCandles,[output],'adam','mae','0.001')
             TrainModel(modelName,200,256,8)
 
         ReportModel(modelName)
