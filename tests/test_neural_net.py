@@ -266,6 +266,8 @@ def test_range_evaluation_includes_the_formula_whatever_the_model_inputs():
     nnm.TrainModel("m", 1, 256, 5)
     result = nnm.EvaluateModel("m")
     test = nnm.SplitByTime(1199)[2]
+    # Its first input is the range of the candle before the predicted one
+    assert np.array_equal(np.load("NN/m/Formula_Data.npy")[:, 0], np.load("NN/m/Current_Data.npy")[:, 0])
     # Least absolute error ignores the spikes, so they are all that is left
     assert result["formula"]["mae"] == pytest.approx(spikes[1:][test].mean(), abs=0.02)
     assert result["formula"]["mae"] < result["linear"]["mae"]
