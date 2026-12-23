@@ -482,6 +482,25 @@ def EvaluateFormula(name,Y,reference):
     return ScorePrediction( predict(X[test]) , Y[test] , reference[test] )
 
 
+# range ( DHL ) of the candle after the last one in the data base, with the simple formula fitted on all of them
+# for intervals with too few candles for a network , None if they are too few for the formula too
+
+def PredictNextRange(modelTimeInterval):
+
+    table = LoadInputTable(modelTimeInterval,formulaDataTypes)
+
+    DHL = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL') , dtype = float ).reshape(-1,1)
+
+    sampleIndex = ValidSampleIndex(table,DHL,0)
+
+    if len(sampleIndex) <= table.shape[1] or not np.isfinite(table[-1]).all():
+        return None
+
+    predict = FitLeastAbsolute( table[sampleIndex] , DHL[sampleIndex+1,0] )
+
+    return float( predict(table[-1:])[0] )
+
+
 # compares the model on the test part with "no change" and a linear regression on the same inputs
 # DP  : close as a percentage of the previous close , no change = 100
 # DHL : high as a percentage of the low             , no change = same value as the current candle

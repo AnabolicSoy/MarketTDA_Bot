@@ -101,6 +101,7 @@ def oracle(monkeypatch):
     monkeypatch.setattr(app.uih.ctk, "CTkButton", FakeButton)
     for name in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount"):
         monkeypatch.setattr(app, name, [FakeLabel() for _ in range(3)], raising=False)
-    predictions = {"1h": [FakeLabel() for _ in range(3)], "15m": [FakeLabel() for _ in range(2)]}
+    predictions = {"1h": [FakeLabel() for _ in range(3)], "15m": [FakeLabel() for _ in range(2)],
+                   "1d": [FakeLabel() for _ in range(2)]}
     monkeypatch.setattr(app, "lb_prediction", predictions, raising=False)
     return app

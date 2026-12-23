@@ -160,7 +160,7 @@ def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button
 def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_commands):
     labels = oracle.uih.createUI(*[None] * 9, "predict")[-1]
     assert button_commands["Predict Next Candle"] == "predict"
-    assert {interval: len(lines) for interval, lines in labels.items()} == {"1h": 3, "15m": 2}
+    assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 3, "15m": 2}
 
 
 def prediction_texts(oracle, interval="1h"):
@@ -173,7 +173,7 @@ NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- "]
 
 def assert_no_prediction(oracle):
     assert prediction_texts(oracle) == NO_PREDICTION
-    assert prediction_texts(oracle, "15m") == NO_PREDICTION[:2]
+    assert prediction_texts(oracle, "15m") == prediction_texts(oracle, "1d") == NO_PREDICTION[:2]
 
 
 def store_1h_candles(oracle, last_open, count=200):
@@ -186,6 +186,7 @@ def store_1h_candles(oracle, last_open, count=200):
 def fake_predictions(oracle, monkeypatch, candle_range, price, range_15m=100.5):
     values = {"DHL_1h_V": {"DHL": candle_range}, "DP_1h": {"DP": price}, "DHL_15m_V": {"DHL": range_15m}}
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", values.__getitem__)
+    monkeypatch.setattr(oracle.nnm, "PredictNextRange", {"1d": 103.456}.__getitem__)
 
 
 def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
@@ -199,6 +200,8 @@ def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
     ]
     # the 240 candles of 15 minutes start at 01/01/1970
     assert prediction_texts(oracle, "15m") == [" Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.46 % "]
+    # and the 60 daily candles too
+    assert prediction_texts(oracle, "1d") == [" Candle : 1970-03-02 00:00 UTC (closed) ", " Range : 3.46 % "]
 
 
 def test_candle_that_is_still_open_is_not_marked_as_closed(oracle, monkeypatch):
@@ -251,7 +254,24 @@ def test_prediction_names_the_button_to_press_when_the_data_is_not_processed(ora
         oracle.PredictCandle()
 
 
-@pytest.mark.parametrize("missing, predicted", [("1h", "15m"), ("15m", "1h")])
+def test_daily_range_is_predicted_from_the_stored_candles(oracle, project_models):
+    store_1h_candles(oracle, 1_767_571_200_000)
+    oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_1d_s", make_candles(300, 24 * HOUR, 1))
+    oracle.ProcessAllData()
+    oracle.PredictCandle()
+    assert re.fullmatch(r" Range : \d+\.\d\d % ", prediction_texts(oracle, "1d")[1])
+
+
+def test_few_daily_candles_do_not_stop_the_other_predictions(oracle, project_models):
+    store_1h_candles(oracle, 1_767_571_200_000)
+    oracle.ProcessAllData()  # 60 daily candles, as after importing "50 days"
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[1] == " Range : not enough candles "
+    assert "%" in prediction_texts(oracle, "1h")[1] and "%" in prediction_texts(oracle, "15m")[1]
+
+
+@pytest.mark.parametrize("missing, predicted", [("1h", "15m"), ("15m", "1h"), ("1d", "1h")])
 def test_interval_without_candles_is_not_predicted(oracle, project_models, missing, predicted):
     store_1h_candles(oracle, 1_767_571_200_000)
     oracle.dsh.DeleteLibrary_SQL(f"rawData_{missing}_s")  # "Add Raw Data" can import a single interval
@@ -262,7 +282,7 @@ def test_interval_without_candles_is_not_predicted(oracle, project_models, missi
 
 
 def test_prediction_without_any_candles_gives_the_reason(oracle):
-    for interval in ("1h", "15m"):
+    for interval in ("1d", "1h", "15m"):
         oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
     with pytest.raises(ValueError, match="no candles"):
         oracle.PredictCandle()

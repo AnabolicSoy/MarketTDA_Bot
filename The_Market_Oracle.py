@@ -165,10 +165,10 @@ def ProcessAllData():
     print("ProcessAllData --- End") # Process All Data
 
 
-RANGE_MODELS = { '1h' : 'DHL_1h_V' , '15m' : 'DHL_15m_V' }   # trained models in NN
+RANGE_MODELS = { '1d' : None , '1h' : 'DHL_1h_V' , '15m' : 'DHL_15m_V' }   # trained models in NN , None : simple formula, there are too few daily candles for a network
 
 
-def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # 15m has no line for the price
+def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # only 1h has a line for the price
 
     texts = [ f" Candle : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
 
@@ -193,9 +193,15 @@ def PredictCandle(): # next candle of each interval
     if len(intervals) == 0:
         raise ValueError("there are no candles, import data first")
 
+    predictions = {}
+
     for interval in intervals:
 
-        candleRange = nnm.PredictNextCandle(RANGE_MODELS[interval])["DHL"] - 100   # high above the low
+        model = RANGE_MODELS[interval]
+
+        DHL = nnm.PredictNextRange(interval) if model is None else nnm.PredictNextCandle(model)["DHL"]
+
+        candleRange = "not enough candles" if DHL is None else f"{DHL - 100:.2f} %"   # high above the low
 
         priceChange = "---"
 
@@ -206,7 +212,10 @@ def PredictCandle(): # next candle of each interval
 
         closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
 
-        ShowPrediction(interval, nnm.FormatTime(openTime) + (" (closed)" if closed else ""), f"{candleRange:.2f} %", priceChange)
+        predictions[interval] = ( nnm.FormatTime(openTime) + (" (closed)" if closed else "") , candleRange , priceChange )
+
+    for interval,texts in predictions.items(): # only after all of them worked
+        ShowPrediction(interval,*texts)
 
     print("PredictCandle --- End") # Predict Candle
 

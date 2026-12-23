@@ -301,6 +301,36 @@ def test_evaluation_needs_a_price_or_range_output():
         nnm.EvaluateModel("m")
 
 
+# ---- PredictNextRange
+
+def daily_ranges(count):
+    """The range only depends on the weekday; the first candle opens on a thursday (01/01/1970)."""
+    by_weekday = 102 + np.random.default_rng(0).permutation(7) / 2
+    fill("proc_Ord0_Data_1d_s", [[by_weekday[i % 7]] + [100.0] * 15 for i in range(count)])
+    fill("rawData_1d_s", [[1] * 7 + [i * 86_400_000] for i in range(count)])
+    return by_weekday
+
+
+@pytest.mark.parametrize("count", [300, 301])
+def test_next_range_is_the_one_of_the_next_weekday(count):
+    by_weekday = daily_ranges(count)
+    assert nnm.PredictNextRange("1d") == pytest.approx(by_weekday[count % 7], abs=0.01)
+
+
+def test_next_range_needs_enough_candles_for_the_longest_mean_and_the_fit():
+    daily_ranges(204)
+    assert nnm.PredictNextRange("1d") is None
+    daily_ranges(205)
+    assert nnm.PredictNextRange("1d") is not None
+
+
+def test_next_range_rejects_processed_data_older_than_the_candles():
+    daily_ranges(300)
+    dsh.AddData2DArray_SQL("rawData_1d_s", [[1] * 7 + [300 * 86_400_000]])
+    with pytest.raises(ValueError, match="Clear and Process Raw Data"):
+        nnm.PredictNextRange("1d")
+
+
 # ---- ReportModel
 
 def test_report_shows_the_evaluation_and_the_prediction(capsys):
