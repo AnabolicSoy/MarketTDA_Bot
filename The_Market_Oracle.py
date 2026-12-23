@@ -165,31 +165,48 @@ def ProcessAllData():
     print("ProcessAllData --- End") # Process All Data
 
 
-def ShowPrediction(candle = "---",candleRange = "---",priceChange = "---"):
+RANGE_MODELS = { '1h' : 'DHL_1h_V' , '15m' : 'DHL_15m_V' }   # trained models in NN
+
+
+def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # 15m has no line for the price
 
     texts = [ f" Candle : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
 
-    for label,text in zip(lb_prediction,texts):
+    for label,text in zip(lb_prediction[interval],texts):
         label.configure(text = text)
 
 
-def PredictCandle(): # next 1h candle, with the trained models in NN
+def ClearPredictions():
+
+    for interval in RANGE_MODELS:
+        ShowPrediction(interval)
+
+
+def PredictCandle(): # next candle of each interval
 
     print("PredictCandle --- Start")
 
-    ShowPrediction() # an error must not leave the previous prediction
+    ClearPredictions() # an error must not leave the previous ones
 
-    candleRange = nnm.PredictNextCandle("DHL_1h_V")["DHL"] - 100   # high above the low
-    priceChange = nnm.PredictNextCandle("DP_1h")["DP"] - 100       # close against the previous close
+    intervals = [ x for x in RANGE_MODELS if len(OpenTimes(x)) > 0 ] # "Add Raw Data" can import a single interval
 
-    openTime = nnm.NextOpenTime("1h")
+    if len(intervals) == 0:
+        raise ValueError("there are no candles, import data first")
 
-    closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS["1h"] # the stored candles are old
+    for interval in intervals:
 
-    # DP_1h has more error than "the price does not change"
-    ShowPrediction(nnm.FormatTime(openTime) + (" (closed)" if closed else ""),
-                   f"{candleRange:.2f} %",
-                   f"{priceChange:+.2f} % (not reliable)")
+        candleRange = nnm.PredictNextCandle(RANGE_MODELS[interval])["DHL"] - 100   # high above the low
+
+        priceChange = "---"
+
+        if interval == '1h': # DP_1h has more error than "the price does not change"
+            priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
+
+        openTime = nnm.NextOpenTime(interval)
+
+        closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
+
+        ShowPrediction(interval, nnm.FormatTime(openTime) + (" (closed)" if closed else ""), f"{candleRange:.2f} %", priceChange)
 
     print("PredictCandle --- End") # Predict Candle
 
@@ -232,7 +249,7 @@ def UpdateUI():
         lb_rawCount[x].configure(text = f" Raw Data : {summary['rawCount']} candles ({summary['rawDays']:.1f} days) ")
         lb_processedCount[x].configure(text = f" Processed Data : {summary['processedCount']} candles ({summary['processedDays']:.1f} days) ")
 
-    ShowPrediction() # the shown one belongs to the previous data # Update UI
+    ClearPredictions() # they belong to the previous data # Update UI
 
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 

@@ -118,16 +118,20 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
 
 
-    label_NextCandle = ctk.CTkLabel(root, text = " next 1h candle " , width = 256,height = 32)
-    label_NextCandle.place(relx = 0.60, rely = 0.24)
+    label_Prediction = {}   # by interval : candle, range and, only for 1h, price change
 
-    frame_Prediction = ctk.CTkFrame(root,width = 272,height = 120)
-    frame_Prediction.place(relx = 0.60,rely = 0.27)
+    for interval,relx,lineCount in [("15m",0.40,2),("1h",0.60,3)]:
 
-    label_Prediction = [ ctk.CTkLabel(frame_Prediction, text = "" , width = 256,height = 32) for _ in range(3) ]   # candle, range, price change
+        label_NextCandle = ctk.CTkLabel(root, text = f" next {interval} candle " , width = 256,height = 32)
+        label_NextCandle.place(relx = relx, rely = 0.24)
 
-    for label,rely in zip(label_Prediction,[0.15,0.40,0.65]):
-        label.place(relx = 0.0, rely = rely)
+        frame_Prediction = ctk.CTkFrame(root,width = 272,height = 120)
+        frame_Prediction.place(relx = relx,rely = 0.27)
+
+        label_Prediction[interval] = [ ctk.CTkLabel(frame_Prediction, text = "" , width = 256,height = 32) for _ in range(lineCount) ]
+
+        for label,rely in zip(label_Prediction[interval],[0.15,0.40,0.65]):
+            label.place(relx = 0.0, rely = rely)
 
 
 
