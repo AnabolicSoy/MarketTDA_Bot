@@ -79,7 +79,10 @@ ZERO_ORDER_INDICATORS = { '1d' : dpm.ZeroOrderIndicators_1d , '1h' : dpm.ZeroOrd
 
 def StoreColumns(tableName,columns): # one list per column of the table
 
-    dsh.AddData2DArray_SQL(tableName,list(zip(*columns)))
+    rows = list(zip(*columns))
+
+    if len(rows) > 0:
+        dsh.AddData2DArray_SQL(tableName,rows)
 
 
 def ClearProcessedData(): # before any step, so a failure leaves empty tables and not old results
@@ -96,6 +99,10 @@ def ProcessInterval(interval): # adds to the tables, clear them first
     print(f"ProcessInterval --- {interval}")
 
     rawData = dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
+
+    if len(rawData) == 0: # "Add Raw Data" can import a single interval
+        print(" No Data ")
+        return
 
     zeroOrder = ZERO_ORDER_INDICATORS[interval](rawData)
     StoreColumns(f"proc_Ord0_Data_{interval}_s",zeroOrder)

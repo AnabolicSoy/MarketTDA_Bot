@@ -185,6 +185,19 @@ def test_process_all_data_fills_every_table(oracle):
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")) == 60
 
 
+@pytest.mark.parametrize("imported", [[], ["1d"], ["1h"], ["15m"]])
+def test_processing_skips_the_intervals_without_candles(oracle, imported):
+    # "Add Raw Data" can import a single interval
+    for interval in ("1d", "1h", "15m"):
+        if interval not in imported:
+            oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
+    oracle.ProcessAllData()
+    for interval in ("1d", "1h", "15m"):
+        candles = len(oracle.dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s"))
+        for table in ("proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta", "operatorAnalysis"):
+            assert len(oracle.dsh.GetDataArray_SQL_AllCols(f"{table}_{interval}_s")) == candles
+
+
 def test_print_raw_data(oracle, capsys):
     oracle.PrintRawData()
     assert "Data rows : 60" in capsys.readouterr().out
