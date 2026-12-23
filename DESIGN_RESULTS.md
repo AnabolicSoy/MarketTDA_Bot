@@ -1,0 +1,84 @@
+# What the ideas in the two designs gave
+
+Results of testing the ideas in `YOLO.drawio` and `StateTransitionHypothesis.drawio` on BTCUSDT candles, on 23 December 2026.
+
+- **Direction of the next candle:** no idea predicts it well enough to cover the trading fees.
+- **Range of the next candle** (`DHL`, its high against its low): many ideas follow it, but nearly all of them only repeat what the ranges of the last candles already say.
+- **One idea helps:** looking at the 15m candles inside each candle. Their ranges lower the error of the range forecast by 1.1% on 1h and 1.6% on 1d. This is not in the program yet.
+
+Every main idea was tested, some of them only in one simple form. The exception is the genetic search of the network structure ("Binary Gene Code").
+
+## How the ideas were tested
+
+Most tests used the last 1000 days: the first 70% for training, the next 15% for validation and the last 15% for the test. A relation with the next candle counts only if it is larger than its margin of error, with the same sign, in training and in test. The margins come from whole weeks, because neighboring candles are alike. With the usual margin, 26% to 51% of the correlations between unrelated series looked real, instead of 5%.
+
+For the range, each idea was added to a simple formula: the mean range of the last 1, 3, 6, 24 and 168 candles, plus the hour and the weekday. An idea counts only if it lowers the error of that formula in validation and in test. The formula is hard to beat. On 1h its error is 0.25 percentage points, the same as the best network, against 0.32 for repeating the current range.
+
+In the tables, **nothing** means no relation with the direction and no improvement of that formula.
+
+## YOLO.drawio
+
+| Idea | What was tested | Result |
+|---|---|---|
+| Indicators as network inputs | Price change of the next hour | Error of 0.315 percentage points, against 0.314 for predicting no change |
+| Natural clusters, transition matrix, price tag | Clusters of `S0`, `S1` and `S2`, also as a network input | Two clusters in each space: the calm and the agitated part of one cloud, with no gap between them. On 1h and 15m their size, transitions and next range hold in the test, their price tag does not. As an input, nothing |
+| Price sorted clusters | Five equal groups, sorted by price change | Large moves follow large moves. One effect on the direction holds, after small rises on 15m: -0.008% per candle, 25 times less than the fees |
+| Correlation matrix of each cluster, A(n) to B(n+1) | Every indicator with the next price change, and a price forecast with one matrix per cluster | No correlation holds on 1h and 1d. On 15m only `DLC` does, in the calm clusters, and it is tiny (0.02 to 0.04). The forecast is no better than without clusters |
+| Persistence diagrams | Wasserstein and bottleneck distances between consecutive days and weeks, and total persistence | The distances do not improve the price network. Total persistence follows the range, but adds nothing to the formula |
+| Betti numbers `K`, `K1`, `K2` | Clouds of 96 candles, counted at three distances | Nothing |
+| Hyperspace Paths | Step, net distance, straightness, turn, spread and dimensions of one-day paths, with and without overlap | 1 of 72 comparisons with the price holds, barely, and not on 15m or without overlap. On the range, nothing |
+| 15m simplex of each hour | The distances of the program (`VTM`, `VTV`), both versions of `avgDist` in the 5D space, and the mean range of the four candles | Distances: nothing. Mean range: **helps** |
+| Vector bundle | Forecasts from the nearest candles in the base space (`DOC`, `DHL`), with and without the fiber; distance to the mean of the fiber, and its spread | Nothing |
+| Tangent space | Number of dimensions of the cloud around each candle | 6 to 10 out of 21, and fewer before large moves, but nothing beyond the formula |
+| Weighted point cloud | The last 24 candles, weighted by volume, and the 15m candles of the day, with the least traded ones entering the cloud later | Nothing |
+| Matrix operators | The three in `operatorAnalysis` | No relation with the direction. On the range, a gain of 0.5% in the test that validation does not confirm |
+
+## StateTransitionHypothesis.drawio
+
+| Idea | What was tested | Result |
+|---|---|---|
+| State clusters grouped into macro clusters by price change | Candles from 2017 to 2026, refitted as time advances, average of 30 random starts | 1h: the best group earns 0.02% per trade, before fees of 0.2%, and most of it before 2022. 1d: no better than chance |
+| Stability zone model | Distance in `S0` from each hour to the next one | It works: 18% less error than repeating the last distance. It tells how much the market will move, not in which direction |
+| Betti numbers of the 96 15m candles of each day | Same test as `K`, `K1` and `K2` | Nothing |
+| Network on 168 raw candles (page 2) | Curves and density maps of high, open, close and low, to predict the direction of the next hour and of the next 24 | It learns the training period (55% and 68% right) but not later candles (50.4% and 50.6% in the test) |
+
+The macro clusters change a lot with the random start of the clustering. The first run looked like a discovery, with three times the average effect, and it was only the luckiest of 20 starts. Any model of this kind needs the average of many starts.
+
+## The idea that helps
+
+The design gives each hour the four 15m candles inside it. The distances between these candles do not improve the range formula, but their mean range does, together with its means over the last 3, 6, 24 and 168 hours. The same works for the 96 candles of 15m inside each day.
+
+| Interval | Candles tested | Change of the error | 95% interval |
+|---|---|---|---|
+| 1h | 60,716, from November 2019 to December 2026 | -1.10% | -1.29% to -0.92% |
+| 1d | 1,759, from February 2022 to December 2026 | -1.61% | -2.80% to -0.40% |
+
+The formula was refitted as time advanced, always on earlier candles only. A second calculation, with other code and more candles, gave -1.13% on 1h and -1.74% on 1d. On 1h the error falls in every year. On 1d the gain is less regular: in the second calculation 2022 stays the same. The 1h network gains the same from these inputs: -1.07% (-1.23% to -0.91%) on 59,426 hours, and also in every year from 2020 to 2026.
+
+On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
+
+## Trading
+
+The backtest charges 0.1% to buy and 0.1% to sell. It finds no usable signal today in BTC on 1d, 1h or 15m, nor in six other coins on 1h. A weak one existed on 1h, and it was gone by the end of 2021. `forwardTestModule.py` repeats that strategy on XRP, ADA and DOGE with candles from 22 December 2026 on, which no test has used. Its verdict comes on 22 June 2027.
+
+## Where the code is
+
+Everything is in the branch `rui-branch`:
+
+- `clusterAnalysisModule.py`: natural clusters, transitions and price tags. With `--excel` it also saves the standard deviations and the correlations of each cluster.
+- `TopologyModule.py`: persistence distances.
+- `NeuralNetModule.py` and the folder `NN`: networks and range formula.
+- `backtestModule.py` and `forwardTestModule.py`: trading.
+
+The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, tangent space, weighted cloud, operators, macro clusters, stability zone model and network on raw candles.
+
+## What is still missing
+
+- **The fiber bundle described in the README**, with fibers that follow a traceable path and do not cross. The test above only asks whether the fiber over (`DOC`, `DHL`) adds information about the next candle, and it does not.
+- **The 4h scale.** The program has 15m, 1h and 1d.
+- **Binary Gene Code.** It would look for a better network structure, but the limit seems to be the inputs: with the same inputs, the networks gain 1% at most over the formula.
+
+## Two questions for you
+
+1. `makerVolume_SOD`, in the three `secondOrderDelta` tables, is computed from the taker volume. Should it use the maker volume (`volume - takerVolume`)?
+2. In `DebugFunc_2`, the block "Correlation Past" pairs each operator with the price change of the next candle, not of a past one. Is the title wrong, or the calculation?
