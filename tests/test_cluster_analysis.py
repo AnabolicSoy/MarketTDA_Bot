@@ -297,7 +297,7 @@ def test_correlation_pairs_the_indicators_with_the_ones_of_the_next_candle():
     a = np.random.default_rng(0).normal(size=201)
     b = np.concatenate([[0], a[:-1]])  # the b of a candle is the a of the one before
     values = np.column_stack([a, b])
-    correlation, pairs = cam.NextCandleCorrelation(values, np.ones(201, bool))
+    correlation, _, pairs = cam.NextCandleCorrelation(values, np.ones(201, bool), 20)
     assert pairs == 200
     assert correlation[0, 1] == pytest.approx(1)
     np.testing.assert_allclose(correlation, np.corrcoef(values[:-1].T, values[1:].T)[:2, 2:])
@@ -308,8 +308,8 @@ def test_correlation_uses_only_the_selected_candles():
     # The next value repeats the one of a selected candle and is the opposite of any other
     values = np.cumprod([1.0, *np.where(selected, 1, -1)])[:, None]
     selected = np.append(selected, False)
-    assert cam.NextCandleCorrelation(values, selected)[0] == pytest.approx(1)
-    correlation, pairs = cam.NextCandleCorrelation(values, ~selected)
+    assert cam.NextCandleCorrelation(values, selected, 20)[0] == pytest.approx(1)
+    correlation, _, pairs = cam.NextCandleCorrelation(values, ~selected, 20)
     assert correlation == pytest.approx(-1)
     assert pairs == (~selected).sum() - 1  # the last candle has no next one
 
@@ -317,23 +317,47 @@ def test_correlation_uses_only_the_selected_candles():
 def test_correlation_skips_invalid_candles_and_does_not_know_constant_indicators():
     values = np.column_stack([np.random.default_rng(0).normal(size=50), np.full(50, 0.1)])
     values[20] = np.nan
-    correlation, pairs = cam.NextCandleCorrelation(values, np.ones(50, bool))
+    correlation, margin, pairs = cam.NextCandleCorrelation(values, np.ones(50, bool), 10)
     assert pairs == 47  # without the pairs 19-20 and 20-21
-    assert np.isfinite(correlation[0, 0])
-    assert np.isnan(correlation[[0, 1, 1], [1, 0, 1]]).all()
+    for matrix in (correlation, margin):
+        assert np.isfinite(matrix[0, 0])
+        assert np.isnan(matrix[[0, 1, 1], [1, 0, 1]]).all()
+
+
+@pytest.mark.parametrize("kind", ["independent", "slow", "agitated"])
+def test_only_one_correlation_in_twenty_passes_the_margin_by_chance(kind):
+    rng = np.random.default_rng(0)
+    values = rng.normal(size=(4000, 31))
+    slow = values.copy()
+    for i in range(1, 4000):
+        slow[i] += 0.9 * slow[i - 1]
+    if kind == "slow":
+        values = slow
+    elif kind == "agitated":  # calm and agitated times, the same for all the indicators
+        values = values * np.exp(0.3 * slow[:, -1:])
+    correlation, margin, _ = cam.NextCandleCorrelation(values[:, :30], np.ones(4000, bool), 100)
+    unrelated = ~np.eye(30, dtype=bool)
+    assert 0.02 < (np.abs(correlation) > margin)[unrelated].mean() < 0.08
+
+
+def test_correlation_has_no_margin_in_a_single_week():
+    values = np.random.default_rng(0).normal(size=(100, 2))
+    correlation, margin, _ = cam.NextCandleCorrelation(values, np.ones(100, bool), 100)
+    assert np.isfinite(correlation).all() and np.isnan(margin).all()
 
 
 @pytest.mark.parametrize("training, test, holds", [
-    ((0.5, 100), (0.4, 100), True),
-    ((-0.5, 100), (-0.4, 100), True),
-    ((0.5, 100), (-0.4, 100), False),    # the other way in the test period
-    ((0.15, 100), (0.4, 100), False),    # may be chance: 2 standard errors of 100 candles are 0.2
-    ((0.5, 100), (0.15, 100), False),
-    ((0.15, 400), (0.15, 400), True),
-    ((np.nan, 100), (0.4, 100), False),
+    ((0.5, 0.2), (0.4, 0.2), True),
+    ((-0.5, 0.2), (-0.4, 0.2), True),
+    ((0.5, 0.2), (-0.4, 0.2), False),    # the other way in the test period
+    ((0.15, 0.2), (0.4, 0.2), False),    # may be chance
+    ((0.5, 0.2), (0.15, 0.2), False),
+    ((0.15, 0.1), (0.15, 0.1), True),
+    ((np.nan, np.nan), (0.4, 0.2), False),
+    ((0.5, np.nan), (0.4, 0.2), False),  # a single week does not tell what is chance
 ])
 def test_correlation_only_holds_when_both_periods_agree_beyond_chance(training, test, holds):
-    training, test = ({"correlation": np.array([[r]]), "pairs": pairs} for r, pairs in (training, test))
+    training, test = ({"correlation": np.array([[r]]), "margin": np.array([[margin]])} for r, margin in (training, test))
     assert cam.CorrelationHolds(training, test).tolist() == [[holds]]
 
 
@@ -359,8 +383,8 @@ def test_indicators_are_analysed_for_all_candles_and_for_each_cluster():
     for period, candles in (("training", slice(0, 420)), ("test", slice(509, 600))):
         selected = spaces["S1"]["labels"][candles] == 1
         np.testing.assert_allclose(groups["S1 1"][period]["std"], values[candles][selected].std(axis=0, ddof=1))
-        np.testing.assert_array_equal(groups["S1 1"][period]["correlation"],
-                                      cam.NextCandleCorrelation(values[candles], selected)[0])
+        for key, expected in zip(("correlation", "margin"), cam.NextCandleCorrelation(values[candles], selected, 168)):
+            np.testing.assert_array_equal(groups["S1 1"][period][key], expected)  # 168 hours in a week
     # The 91 test candles give fewer than 30 to each price group
     assert np.isnan(groups["Price 0"]["test"]["std"]).all() and np.isnan(groups["Price 0"]["test"]["correlation"]).all()
 
@@ -397,18 +421,16 @@ def test_workbook_has_the_deviations_and_one_correlation_sheet_per_cluster(capsy
     assert {cell for row in block(book["Price 0"], "Test")[2] for cell in row} == {"-"}  # too few candles
 
 
-def test_only_the_correlations_that_hold_have_a_colour():
-    fill(600)
-    noise = np.random.default_rng(0).normal(size=600).tolist()  # the other indicators all follow each other
+def test_only_the_correlations_that_hold_have_a_colour(tmp_path):
+    fill(2400)  # the test period needs more than one week
+    noise = np.random.default_rng(0).normal(size=2400).tolist()  # the other indicators all follow each other
     dsh.cursor.executemany("UPDATE proc_Ord0_Data_1h_s SET DP = ? WHERE rowid = ? + (SELECT MIN(rowid) FROM proc_Ord0_Data_1h_s)",
                            [(value, i) for i, value in enumerate(noise)])
-    cam.main(["--interval", "1h", "--excel"])
-    book = openpyxl.load_workbook("ExcelData/clusters_1h.xlsx")
-    spaces = {"S0": cam.AnalyseClusters("1h", 420, testStart=509)["S0"]}
-    all_ = cam.AnalyseIndicators("1h", 420, 509, spaces)[1]["All"]
-    holds = cam.CorrelationHolds(all_["training"], all_["test"])
+    names, groups = cam.AnalyseIndicators("1h", 1680, 2040, {})
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", names, groups)
+    holds = cam.CorrelationHolds(groups["All"]["training"], groups["All"]["test"])
     assert holds.any() and not holds.all()
-    sheet = book["All"]
+    sheet = openpyxl.load_workbook(tmp_path / "x.xlsx")["All"]
     first = next(row[0].row for row in sheet.iter_rows() if row[0].value == "Training") + 1
     coloured = [[sheet.cell(first + i, 2 + j).fill.fill_type == "solid" for j in range(21)] for i in range(21)]
     np.testing.assert_array_equal(coloured, holds)
@@ -418,7 +440,7 @@ def test_workbook_numbers_can_be_compared_along_a_row(tmp_path):
     std = np.array([[1.44e-6, 2.5e-5], [0.00144, 0.5], [0.0144, 0.5], [0.144, 1440], [0, np.nan]])
     groups = {}
     for name, column in zip(("All", "S0 0"), std.T):
-        period = {"std": column, "pairs": 50, "correlation": np.full((5, 5), 0.0004)}
+        period = {"std": column, "pairs": 50, "correlation": np.full((5, 5), 0.0004), "margin": np.full((5, 5), 0.1)}
         groups[name] = {"training": period, "test": period}
     cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", list("abcde"), groups)
     book = openpyxl.load_workbook(tmp_path / "x.xlsx")
@@ -431,14 +453,15 @@ def test_workbook_numbers_can_be_compared_along_a_row(tmp_path):
 
 
 def test_only_the_names_of_the_indicators_stay_in_view(tmp_path):
-    period = {"std": np.ones(2), "pairs": 50, "correlation": np.ones((2, 2))}
+    period = {"std": np.ones(2), "pairs": 50, "correlation": np.ones((2, 2)), "margin": np.ones((2, 2))}
     cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", ["a", "b"], {"All": {"training": period, "test": period}})
     # A frozen first block would leave the title "Training" above the values of the test period
     assert {sheet.freeze_panes for sheet in openpyxl.load_workbook(tmp_path / "x.xlsx")} == {"B1"}
 
 
 def test_a_cluster_too_small_has_a_sheet_that_says_so(tmp_path):
-    period = {"std": np.full(2, np.nan), "pairs": 12, "correlation": np.full((2, 2), np.nan)}
+    unknown = np.full((2, 2), np.nan)
+    period = {"std": np.full(2, np.nan), "pairs": 12, "correlation": unknown, "margin": unknown}
     cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", ["a", "b"], {"S0 1": {"training": period, "test": period}})
     sheet = openpyxl.load_workbook(tmp_path / "x.xlsx")["S0 1"]
     assert "12 training" in sheet["A1"].value

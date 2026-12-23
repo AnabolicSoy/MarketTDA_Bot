@@ -5,6 +5,7 @@ import numpy as np
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from scipy.stats import t as studentT
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from threadpoolctl import threadpool_limits
@@ -315,43 +316,55 @@ def IndicatorTable(interval, trainLength): # names and values of the indicators 
     return names, np.clip(values, low, high) # Indicator Table
 
 
-def NextCandleCorrelation(values, selected): # [i][j] : indicator i of the selected candles with indicator j of the candle after each one
+def NextCandleCorrelation(values, selected, week): # [i][j] : indicator i of the selected candles with indicator j of the candle after each one
 
-    # returns the matrix and the number of pairs of candles
+    # returns the matrix, the margin of each correlation and the number of pairs of candles. week : candles in a week
+    # by chance, one correlation in twenty is beyond its margin. The margin comes from how much the weeks differ : candles
+    # close in time are alike, so counting each one as new information would make it too small
 
     valid = np.isfinite(values).all(axis=1)
     candles = np.flatnonzero(selected[:-1] & valid[:-1] & valid[1:])
     current, following = values[candles], values[candles + 1]
-    correlation = np.full((values.shape[1], values.shape[1]), np.nan)
+    correlation, margin = np.full((2, values.shape[1], values.shape[1]), np.nan)
 
     if len(candles) > 1:
+
         rows, columns = (np.flatnonzero(np.ptp(x, axis=0) > 0) for x in (current, following))   # a constant has no correlation
         current, following = ((x - x.mean(axis=0)) / x.std(axis=0) for x in (current[:, rows], following[:, columns]))
-        correlation[np.ix_(rows, columns)] = current.T @ following / len(candles)
+        matrix = current.T @ following / len(candles)
 
-    return correlation, len(candles) # Next Candle Correlation
+        starts = np.flatnonzero(np.diff(candles // week)) + 1
+        weeks = np.array([x.T @ y - matrix * np.add.outer((x ** 2).sum(axis=0), (y ** 2).sum(axis=0)) / 2
+                          for x, y in zip(np.split(current, starts), np.split(following, starts))])   # what each one adds to it
+
+        correlation[np.ix_(rows, columns)] = matrix
+
+        if len(weeks) > 1:   # a single week does not tell what is chance
+            error = np.sqrt((weeks ** 2).sum(axis=0) * len(weeks) / (len(weeks) - 1)) / len(candles)
+            margin[np.ix_(rows, columns)] = studentT.ppf(0.975, len(weeks) - 1) * error
+
+    return correlation, margin, len(candles) # Next Candle Correlation
 
 
-def IndicatorStatistics(values, selected, minSize): # of the selected candles, unknown if they are fewer than minSize
+def IndicatorStatistics(values, selected, week, minSize): # of the selected candles, unknown if they are fewer than minSize
 
-    correlation, pairs = NextCandleCorrelation(values, selected)
+    correlation, margin, pairs = NextCandleCorrelation(values, selected, week)
     group = values[selected & np.isfinite(values).all(axis=1)]
 
     if pairs < minSize:
-        correlation = np.full(correlation.shape, np.nan)
+        correlation, margin = np.full((2, *correlation.shape), np.nan)
 
     return {
         'std': group.std(axis=0, ddof=1) if len(group) >= minSize else np.full(values.shape[1], np.nan),
         'pairs': pairs,
         'correlation': correlation,
+        'margin': margin,
     } # Indicator Statistics
 
 
-def CorrelationHolds(training, test): # beyond 2 standard errors, to the same side, in both periods
+def CorrelationHolds(training, test): # beyond the margin, to the same side, in both periods
 
-    margins = [2 / np.sqrt(max(x['pairs'], 1)) for x in (training, test)]
-
-    return _agreedSign(training['correlation'], margins[0], test['correlation'], margins[1]) != 0 # Correlation Holds
+    return _agreedSign(training['correlation'], training['margin'], test['correlation'], test['margin']) != 0 # Correlation Holds
 
 
 def AnalyseIndicators(interval, trainLength, testStart, spaces, minSize=MIN_CLUSTER_SIZE): # spaces : as in PrintReport
@@ -359,6 +372,7 @@ def AnalyseIndicators(interval, trainLength, testStart, spaces, minSize=MIN_CLUS
     # returns the names of the indicators and, for all candles and for each cluster, the statistics of both periods
 
     names, values = IndicatorTable(interval, trainLength)
+    week = 7 * dsh.DAY_MS // dsh.INTERVAL_MS[interval]
     groups = {'All': np.ones(len(values), dtype=bool)}
 
     for name, space in spaces.items():
@@ -366,8 +380,8 @@ def AnalyseIndicators(interval, trainLength, testStart, spaces, minSize=MIN_CLUS
             groups[f"{name} {c}"] = space['labels'] == c
 
     return names, {name: {
-        'training': IndicatorStatistics(values[:trainLength], selected[:trainLength], minSize),
-        'test': IndicatorStatistics(values[testStart:], selected[testStart:], minSize),
+        'training': IndicatorStatistics(values[:trainLength], selected[:trainLength], week, minSize),
+        'test': IndicatorStatistics(values[testStart:], selected[testStart:], week, minSize),
     } for name, selected in groups.items()} # Analyse Indicators
 
 
@@ -440,7 +454,8 @@ def SaveIndicatorWorkbook(path, names, groups): # names , groups : from AnalyseI
         sheet = book.create_sheet(name)
         sheet.append([f"{name}: correlation of each indicator ( rows ) with the ones of the next candle ( columns ), "
                       f"{group['training']['pairs']} training and {group['test']['pairs']} test candles"])
-        sheet.append(["Coloured if it holds: beyond 2 standard errors, to the same side, in training and in test. Full colour at 0.5"])
+        sheet.append(["Coloured if it holds: beyond its 95% margin, to the same side, in training and in test. Full colour at 0.5"])
+        sheet.append(["The margins come from how much the weeks differ, because candles close in time are alike"])
         holds = CorrelationHolds(group['training'], group['test'])
 
         for title, period in periods:
