@@ -311,15 +311,25 @@ def daily_ranges(count):
     return by_weekday
 
 
-@pytest.mark.parametrize("count", [100, 300, 301])  # 100 and 300 days can be chosen in the window
+@pytest.mark.parametrize("count", [50, 100, 300, 301])  # 50, 100 and 300 days can be chosen in the window
 def test_next_range_is_the_one_of_the_next_weekday(count):
     by_weekday = daily_ranges(count)
     assert nnm.PredictNextRange("1d") == pytest.approx(by_weekday[count % 7], abs=0.01)
 
 
-def test_next_range_needs_100_candles():
-    daily_ranges(99)
+def test_next_range_needs_50_candles():
+    daily_ranges(49)
     assert nnm.PredictNextRange("1d") is None
+
+
+@pytest.mark.parametrize("count", [50, 100, 205, 300, 1000])
+def test_long_means_do_not_use_up_the_samples_of_the_fit(count, monkeypatch):
+    samples = []
+    fit = nnm.FitLeastAbsolute
+    monkeypatch.setattr(nnm, "FitLeastAbsolute", lambda X, Y: samples.append(len(X)) or fit(X, Y))
+    daily_ranges(count)
+    nnm.PredictNextRange("1d")
+    assert samples[0] >= 0.9 * count
 
 
 def test_next_range_is_never_negative():

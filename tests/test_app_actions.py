@@ -312,10 +312,14 @@ def test_prediction_names_the_button_to_press_when_the_data_is_not_processed(ora
         oracle.PredictCandle()
 
 
+def store_daily_candles(oracle, count):
+    oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_1d_s", make_candles(count, 24 * HOUR, 1))
+
+
 def test_daily_range_is_predicted_from_the_stored_candles(oracle, project_models):
     store_1h_candles(oracle, 1_767_571_200_000)
-    oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")
-    oracle.dsh.AddData2DArray_SQL("rawData_1d_s", make_candles(300, 24 * HOUR, 1))
+    store_daily_candles(oracle, 50)  # as after importing "50 days", the first choice in the window
     oracle.ProcessAllData()
     oracle.PredictCandle()
     assert re.fullmatch(r" Range : \d+\.\d\d % ", prediction_texts(oracle, "1d")[1])
@@ -323,7 +327,8 @@ def test_daily_range_is_predicted_from_the_stored_candles(oracle, project_models
 
 def test_few_daily_candles_do_not_stop_the_other_predictions(oracle, project_models):
     store_1h_candles(oracle, 1_767_571_200_000)
-    oracle.ProcessAllData()  # 60 daily candles, as after importing "50 days"
+    store_daily_candles(oracle, 49)
+    oracle.ProcessAllData()
     oracle.PredictCandle()
     assert prediction_texts(oracle, "1d")[1] == " Range : not enough candles "
     assert "%" in prediction_texts(oracle, "1h")[1] and "%" in prediction_texts(oracle, "15m")[1]

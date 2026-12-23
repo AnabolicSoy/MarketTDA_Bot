@@ -483,19 +483,20 @@ def EvaluateFormula(name,Y,reference):
 
 
 # range ( DHL ) of the candle after the last one in the data base, with the simple formula fitted on all of them
-# for intervals with too few candles for a network , None if there are less than 100
+# for intervals with too few candles for a network , None if there are less than 50
 
 def PredictNextRange(modelTimeInterval):
 
     table = LoadInputTable(modelTimeInterval,formulaDataTypes)
 
-    table = np.delete( table , rangeWindows.index(168) , axis = 1 )   ## it would leave few samples , and does not lower the error with many
+    longMeans = [ x for x,window in enumerate(rangeWindows) if window * 10 > len(table) ]
+    table = np.delete( table , longMeans , axis = 1 )   ## they would leave few samples , and the error is higher with them
 
     DHL = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL') , dtype = float ).reshape(-1,1)
 
     sampleIndex = ValidSampleIndex(table,DHL,0)
 
-    if len(table) < 100 or not np.isfinite(table[-1]).all():
+    if len(table) < 50 or not np.isfinite(table[-1]).all():
         return None
 
     predict = FitLeastAbsolute( table[sampleIndex] , DHL[sampleIndex+1,0] )
