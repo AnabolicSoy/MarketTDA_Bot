@@ -192,8 +192,12 @@ def ConfirmedDirection(training, test): # of each cluster : 1 up, -1 down, 0 if 
     return np.where(training == test, training, 0).astype(int) # Confirmed Direction
 
 
-def _pair(training, test, form): # - for unknown values
-    return ' -> '.join('-' if np.isnan(x) else format(x, form) for x in (training, test))
+def _known(value, form): # - for unknown values
+    return '-' if np.isnan(value) else format(value, form)
+
+
+def _pair(training, test, form):
+    return f"{_known(training, form)} -> {_known(test, form)}"
 
 
 def PrintReport(interval):
@@ -201,6 +205,7 @@ def PrintReport(interval):
     trainLength, testStart = NetPeriods(interval)
     spaces = AnalyseClusters(interval, trainLength, testStart=testStart)
     testLength = len(spaces['S0']['labels']) - testStart
+    lastOpen = np.datetime64(dsh.GetDataArray_SQL('rawData_' + interval + '_s', 'openTime')[-1][0], 'ms')
 
     print(f"\n{interval}: clusters fitted on the first {trainLength} candles, test on the {testLength} candles from {testStart} on")
     print("Values are training -> test, the changes are the ones of the next candle")
@@ -230,6 +235,21 @@ def PrintReport(interval):
                 f"{_pair(space['transitions'][c][to], space['test']['transitions'][c][to], '.0%'):>16}" for to in clusters))
 
     print("\nmargin: 2 standard errors. A direction is only confirmed if the average is beyond it, to the same side, in both periods")
+    print(f"\nLast candle: {np.datetime_as_string(lastOpen, unit='m').replace('T', ' ')} UTC")
+
+    for name, space in spaces.items():
+
+        last = space['labels'][-1]
+
+        if last < 0:
+            print(f"{name}: without a cluster")
+            continue
+
+        chances = space['transitions'][last]
+        following = ', '.join(f"{c} {_known(chances[c], '.0%')}" for c in np.argsort(-chances))
+        size = _known(space['priceChange']['amplitude'][last], '.3%')
+
+        print(f"{name}: cluster {last}, next one: {following}, usual size of the change: {size}")
 
 
 def main(arguments=None):

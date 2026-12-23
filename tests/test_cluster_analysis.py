@@ -215,6 +215,25 @@ def test_report_confirms_a_planted_direction(capsys):
         assert ("-9.091% -> -9.091%" in line) == line.endswith("down")
 
 
+def test_report_ends_with_the_cluster_of_the_last_candle(capsys):
+    fill(600)
+    dsh.cursor.execute("UPDATE rawData_1h_s SET openTime = 1797868800000 + (rowid - (SELECT MAX(rowid) FROM rawData_1h_s)) * 3600000")
+    cam.main(["--interval", "1h"])
+    report = capsys.readouterr().out
+    assert "Last candle: 2026-12-21 16:00 UTC" in report
+    for name, model in cam.FitClusterSpaces("1h", 420).items():
+        last = cam.AssignClusters(model, dsh.GetDataArray_SQL_AllCols(cam.SPACES[name] + "1h_s"))[-1]
+        assert f"{name}: cluster {last}, next one: {1 - last} 100%, {last} 0%" in report
+
+
+def test_report_says_when_the_last_candle_has_no_cluster(capsys):
+    fill(600)
+    dsh.cursor.execute("UPDATE proc_Ord1_Data_1h_s SET EDP = NULL WHERE rowid = "
+                       "(SELECT MAX(rowid) FROM proc_Ord1_Data_1h_s)")
+    cam.main(["--interval", "1h"])
+    assert "S1: without a cluster" in capsys.readouterr().out
+
+
 # ---- Model input
 
 def test_cluster_input_marks_the_cluster_of_each_space():
