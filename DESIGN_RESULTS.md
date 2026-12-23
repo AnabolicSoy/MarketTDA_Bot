@@ -4,7 +4,7 @@ Results of testing the ideas in `YOLO.drawio` and `StateTransitionHypothesis.dra
 
 - **Direction of the next candle:** no idea predicts it well enough to cover the trading fees.
 - **Range of the next candle** (`DHL`, its high against its low): many ideas follow it, but nearly all of them only repeat what the ranges of the last candles already say.
-- **One idea helps:** looking at the 15m candles inside each candle. Their ranges lower the error of the range forecast by 1.1% on 1h and 1.6% on 1d. This is not in the program yet.
+- **One idea helps:** looking at the 15m candles inside each candle. Their ranges lower the error of the range forecast by 1.1% on 1h and 1.6% on 1d. The program now uses them to predict the next hour.
 
 Every main idea was tested, some of them only in one simple form. The exception is the genetic search of the network structure ("Binary Gene Code").
 
@@ -53,7 +53,7 @@ The design gives each hour the four 15m candles inside it. The distances between
 | 1h | 60,716, from November 2019 to December 2026 | -1.10% | -1.29% to -0.92% |
 | 1d | 1,759, from February 2022 to December 2026 | -1.61% | -2.80% to -0.40% |
 
-The formula was refitted as time advanced, always on earlier candles only. A second calculation, with other code and more candles, gave -1.13% on 1h and -1.74% on 1d. On 1h the error falls in every year. On 1d the gain is less regular: in the second calculation 2022 stays the same. The 1h network gains the same from these inputs: -1.07% (-1.23% to -0.91%) on 59,426 hours, and also in every year from 2020 to 2026.
+The formula was refitted as time advanced, always on earlier candles only. A second calculation, with other code and more candles, gave -1.13% on 1h and -1.74% on 1d. On 1h the error falls in every year. On 1d the gain is less regular: in the second calculation 2022 stays the same. The 1h network gains the same from these inputs: -1.07% (-1.23% to -0.91%) on 59,426 hours, and also in every year from 2020 to 2026. The program uses the network with them, `DHL_1h_Q`.
 
 On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
 
@@ -67,7 +67,7 @@ Everything is in the branch `rui-branch`:
 
 - `clusterAnalysisModule.py`: natural clusters, transitions and price tags. With `--excel` it also saves the standard deviations and the correlations of each cluster.
 - `TopologyModule.py`: persistence distances.
-- `NeuralNetModule.py` and the folder `NN`: networks and range formula.
+- `NeuralNetModule.py` and the folder `NN`: networks and range formula. The ranges of the 15m candles are the data type `Q`.
 - `backtestModule.py` and `forwardTestModule.py`: trading.
 
 The other measurements came from temporary scripts that are not in the repository: ranges of the 15m candles, price sorted clusters, total persistence, Betti numbers, paths, 15m simplex, bundle, tangent space, weighted cloud, operators, macro clusters, stability zone model and network on raw candles.

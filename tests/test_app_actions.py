@@ -236,15 +236,19 @@ def assert_no_prediction(oracle):
     assert prediction_texts(oracle, "1d") == [" From : --- ", " Range : --- "]
 
 
+def store_candles(oracle, interval, step, last_open, count):
+    first = last_open - (count - 1) * step
+    candles = [row[:-1] + [first + row[-1]] for row in make_candles(count, step, 2)]
+    oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
+    oracle.dsh.AddData2DArray_SQL(f"rawData_{interval}_s", candles)
+
+
 def store_1h_candles(oracle, last_open, count=200):
-    first = last_open - (count - 1) * HOUR
-    candles = [row[:-1] + [first + row[-1]] for row in make_candles(count, HOUR, 2)]
-    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")
-    oracle.dsh.AddData2DArray_SQL("rawData_1h_s", candles)
+    store_candles(oracle, "1h", HOUR, last_open, count)
 
 
 def fake_predictions(oracle, monkeypatch, candle_range, price, range_15m=100.5):
-    values = {"DHL_1h_V": {"DHL": candle_range}, "DP_1h": {"DP": price}, "DHL_15m_V": {"DHL": range_15m}}
+    values = {"DHL_1h_Q": {"DHL": candle_range}, "DP_1h": {"DP": price}, "DHL_15m_V": {"DHL": range_15m}}
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", values.__getitem__)
     monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: 103.456)
 
@@ -314,6 +318,18 @@ def test_trained_models_of_the_project_predict_the_next_candle(oracle, project_m
     assert re.fullmatch(RANGE_TEXT, candle_range)
     assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, "15m")[1])
     assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", price)
+
+
+@pytest.mark.parametrize("hours_behind, model", [(0, "DHL_1h_Q"), (1, "DHL_1h_V"), (None, "DHL_1h_V")])
+def test_range_of_1h_uses_the_15m_candles_when_the_last_week_has_them(oracle, project_models, hours_behind, model):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    if hours_behind is not None:
+        store_candles(oracle, "15m", HOUR // 4, last_open + HOUR * 3 // 4 - hours_behind * HOUR, 800)
+    oracle.ProcessAllData()
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[1] == f" Range : {oracle.RangeText(oracle.nnm.PredictNextCandle(model)['DHL'])} "
 
 
 def test_prediction_names_the_button_to_press_when_the_data_is_not_processed(oracle, project_models):

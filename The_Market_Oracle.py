@@ -201,7 +201,7 @@ def ProcessAllData():
     print("ProcessAllData --- End") # Process All Data
 
 
-RANGE_MODELS = { '1d' : ('1h',None) , '1h' : ('1h','DHL_1h_V') , '15m' : ('15m','DHL_15m_V') }   # candles used and trained model in NN , None : next 24 hours with the simple formula
+RANGE_MODELS = { '1d' : ('1h',None) , '1h' : ('1h','DHL_1h_Q') , '15m' : ('15m','DHL_15m_V') }   # candles used and trained model in NN , None : next 24 hours with the simple formula
 
 
 RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 74% to 88% in each year since 2019 )
@@ -234,6 +234,26 @@ def ClearPredictions():
         ShowPrediction(interval)
 
 
+def PredictRange(model):
+
+    if model is None:
+        return nnm.PredictNextDay()
+
+    try:
+        return nnm.PredictNextCandle(model)["DHL"]
+
+    except ValueError:
+
+        if model != 'DHL_1h_Q':
+            raise
+
+        DHL = nnm.PredictNextCandle('DHL_1h_V')["DHL"] # does not need the 15m candles , fails too if they are not the problem
+
+        print("some of the last 168 hours have no 15m candles , 1h range predicted without them")
+
+        return DHL
+
+
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     print("PredictCandle --- Start")
@@ -251,7 +271,7 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
         candles,model = RANGE_MODELS[interval]
 
-        DHL = nnm.PredictNextDay() if model is None else nnm.PredictNextCandle(model)["DHL"]
+        DHL = PredictRange(model)
 
         priceChange = "---"
 

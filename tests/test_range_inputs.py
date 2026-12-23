@@ -1,4 +1,4 @@
-"""Model inputs that describe the recent range ('V') and the time of the predicted candle ('T')."""
+"""Model inputs that describe the recent range ('V', and 'Q' from the 15m candles) and the time of the predicted candle ('T')."""
 from datetime import datetime, timezone
 
 import numpy as np
@@ -47,6 +47,53 @@ def test_range_input_does_not_change_with_later_candles():
     before = nnm.LoadInputTable("1h", ["V"])
     fill_candles(ranges)
     assert np.array_equal(nnm.LoadInputTable("1h", ["V"])[:180], before, equal_nan=True)
+
+
+def fill_quarters(ranges, first_hour=0):
+    """One 15m candle per range, four in each hour, starting at first_hour; None leaves that candle out.
+    The prices are stored as text, as Binance sends them."""
+    dsh.DeleteLibrary_SQL("rawData_15m_s")
+    dsh.AddData2DArray_SQL("rawData_15m_s", [["1", str(float(r)), "100", "1", "1", 1, "1", START + first_hour * HOUR + i * HOUR // 4]
+                                             for i, r in enumerate(ranges) if r is not None])
+
+
+def test_quarter_input_averages_the_15m_candles_inside_the_last_hours():
+    quarters = np.random.default_rng(3).uniform(100, 103, 4 * 200)
+    fill_candles(np.full(200, 101.0))
+    fill_quarters(quarters)
+    table = nnm.LoadInputTable("1h", ["Q"])
+    hours = quarters.reshape(-1, 4).mean(axis=1)
+    assert table.shape == (200, 5)
+    for row in (167, 199):
+        assert table[row] == pytest.approx([hours[row + 1 - n:row + 1].mean() for n in WINDOWS])
+
+
+def test_quarter_input_pairs_the_candles_by_time():
+    fill_candles(np.full(10, 101.0))
+    fill_quarters(np.repeat(np.arange(104, 113), 4), first_hour=4)      # hours 4 to 12, each one with its number
+    assert nnm.LoadInputTable("1h", ["Q"])[:, 0] == pytest.approx([np.nan] * 4 + list(range(104, 110)), nan_ok=True)
+
+
+def test_quarter_input_uses_the_candles_that_an_exchange_stop_left():
+    fill_candles(np.full(10, 101.0))
+    fill_quarters([102] * 20 + [101, 103, None, 105] + [102] * 4 + [None] * 4 + [102] * 8)      # hour 5 has three candles, hour 7 has none
+    table = nnm.LoadInputTable("1h", ["Q"])
+    assert table[5, 0] == pytest.approx(103)
+    assert np.flatnonzero(np.isnan(table[:, 0])).tolist() == [7]
+    assert np.flatnonzero(np.isnan(table[:, 1])).tolist() == [0, 1, 7, 8, 9]                    # mean of 3 hours
+
+
+def test_quarter_input_waits_for_the_last_15m_candles_of_an_hour():
+    fill_candles(np.full(3, 101.0))
+    fill_quarters([102] * 10)                                           # imported in the middle of hour 2, not an exchange stop
+    assert np.isnan(nnm.LoadInputTable("1h", ["Q"])[:, 0]).tolist() == [False, False, True]
+
+
+@pytest.mark.parametrize("interval, columns", [("1d", 16), ("15m", 8)])
+def test_quarter_input_exists_only_for_1h(interval, columns):
+    fill_candles(np.full(3, 101.0), interval=interval, columns=columns)
+    with pytest.raises(ValueError, match="not available"):
+        nnm.LoadInputTable(interval, ["Q"])
 
 
 def test_time_input_marks_the_hour_and_weekday_of_the_next_candle():

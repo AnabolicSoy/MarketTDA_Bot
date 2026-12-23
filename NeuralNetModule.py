@@ -17,7 +17,7 @@ from sklearn.linear_model import LinearRegression
 # actFunc               : neuron activation Function 
 # errorType             : quadratic,linear etc.
 # modelTimeInterval     : '1d' '1h' '15m' , where the data is sourced from in the dsm module
-# dataType_Array        : [R,P0,P1,S,O,N,C,B,W1,W2,V,T] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module , C = current cluster in each indicator space ( clusterAnalysisModule ) , V = recent mean range , T = hour and weekday of the predicted candle
+# dataType_Array        : [R,P0,P1,S,O,N,C,B,W1,W2,V,Q,T] || this will determine the size of the input layer, array with IDs for data sourcing from the dsm module , C = current cluster in each indicator space ( clusterAnalysisModule ) , V = recent mean range , Q = the same from the 15m candles inside each hour ( only 1h ) , T = hour and weekday of the predicted candle
 # regressionMod         : [0,inf]                 || this will also determine the size of the input layer, how many extra past candles are fed to the input layer, { value = 0 => [n-1] input -> [n] output } { value = 1 => [n-1][n-2] input -> [n] output }
 # outputIndex_Array     : the output type is an array of IDs that map to the SQL table of proc_Ord0_Data_ , from which n values are selected as outputs 
 # optimization_         : optimization functions
@@ -97,6 +97,28 @@ def LoadRangeTable(modelTimeInterval):
     return np.array( [ dpm.MovingAverage(DHL,window) for window in rangeWindows ] ).T
 
 
+# the same means for the average range of the 15m candles inside each hour , paired by time
+# four candles , or the ones left by an exchange stop , NaN without any or if the 15m candles end before the hour does
+
+def LoadQuarterRangeTable():
+
+    DHL = { openTime : float(high) / float(low) * 100 for openTime,high,low in dsh.GetDataArray_SQL('rawData_15m_s','openTime,high,low') }
+
+    end = max( DHL , default = 0 ) + dsh.INTERVAL_MS['15m']
+
+    hourRange = []
+
+    for (openTime,) in dsh.GetDataArray_SQL('rawData_1h_s','openTime'):
+
+        nextHour = openTime + dsh.INTERVAL_MS['1h']
+
+        inside = [ DHL[x] for x in range( openTime , nextHour , dsh.INTERVAL_MS['15m'] ) if x in DHL ]
+
+        hourRange.append( sum(inside) / len(inside) if inside and nextHour <= end else np.nan )
+
+    return np.array( [ dpm.MovingAverage(hourRange,window) for window in rangeWindows ] ).T
+
+
 # hour ( 24 columns ) and weekday ( 7 columns , monday first ) of the candle that is predicted , UTC , 1 in its columns and 0 in the others
 
 def LoadTimeTable(modelTimeInterval):
@@ -127,6 +149,10 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
 
         if x == 'V':
             dataSet.append( LoadRangeTable(modelTimeInterval) )
+            continue
+
+        if x == 'Q' and modelTimeInterval == '1h':
+            dataSet.append( LoadQuarterRangeTable() )
             continue
 
         if x == 'T':
@@ -565,10 +591,11 @@ def ReportModel(name):
 
 if __name__ == "__main__":
 
-    models = {     ## interval , inputs , past candles and output , the V model has less error than DHL_1h
+    models = {     ## interval , inputs , past candles and output , the Q model has the least error on 1h , then the V model
         'DP_1h'     : ('1h' ,['P0','S'],1,'DP')  ,
         'DHL_1h'    : ('1h' ,['P0','S'],1,'DHL') ,
         'DHL_1h_V'  : ('1h' ,['V','T'] ,0,'DHL') ,
+        'DHL_1h_Q'  : ('1h' ,['V','Q','T'] ,0,'DHL') ,
         'DHL_15m_V' : ('15m',['V','T'] ,0,'DHL') ,
     }
 
