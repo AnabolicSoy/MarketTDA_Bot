@@ -254,3 +254,30 @@ def test_evaluation_needs_a_price_or_range_output():
     nnm.TrainModel("m", 1, 32, 5)
     with pytest.raises(ValueError, match="DP or DHL"):
         nnm.EvaluateModel("m")
+
+
+# ---- ReportModel
+
+def test_report_shows_the_evaluation_and_the_prediction(capsys):
+    fill_processed(predictable_candles(100))
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    capsys.readouterr()
+    nnm.ReportModel("m")
+    out = capsys.readouterr().out
+    assert "noChange" in out
+    assert "m {'DP': " in out
+
+
+def test_report_without_the_sample_arrays_still_predicts(capsys):
+    # They are not in git, so a fresh clone only has the trained model
+    fill_processed(predictable_candles(100))
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    for name in ("Input", "Output", "Current"):
+        os.remove(f"NN/m/{name}_Data.npy")
+    capsys.readouterr()
+    nnm.ReportModel("m")
+    out = capsys.readouterr().out
+    assert "can not be evaluated" in out
+    assert "m {'DP': " in out

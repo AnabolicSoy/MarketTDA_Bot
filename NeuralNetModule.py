@@ -418,6 +418,19 @@ def EvaluateModel(name):
              'linear'   : ScorePrediction( linear.predict(X_norm[test])         , Y[test] , reference[test] ) }
 
 
+# prints the evaluation and the prediction of the next candle
+# the sample arrays are not in git , without them the model still predicts but can not be evaluated
+
+def ReportModel(name):
+
+    if os.path.exists( fileAdress + str(name) + "/Input_Data.npy" ):
+        print(name, EvaluateModel(name))
+    else:
+        print(name, "can not be evaluated without its sample arrays, delete NN/" + str(name) + " and run again to train it with the current data")
+
+    print(name, PredictNextCandle(name))
+
+
 if __name__ == "__main__":
 
     for output in ['DP','DHL']:     ## price change and range of the next candle
@@ -431,5 +444,4 @@ if __name__ == "__main__":
             CreateNewModel(modelName,[10,10,10,10],'relu','1h',['P0','S'],1,[output],'adam','mae','0.001')
             TrainModel(modelName,200,256,8)
 
-        print(modelName, EvaluateModel(modelName))
-        print(modelName, PredictNextCandle(modelName))
+        ReportModel(modelName)
