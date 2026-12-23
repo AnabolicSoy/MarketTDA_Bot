@@ -6,3 +6,5 @@ __pycache__/
 SQLite/market.db*
 SQLite/mainData*
 NN/*/*_Data.npy
+# written by clusterAnalysisModule.py --excel
+ExcelData/clusters_*.xlsx

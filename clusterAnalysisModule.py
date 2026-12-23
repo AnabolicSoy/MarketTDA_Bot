@@ -1,6 +1,10 @@
 import argparse
+import os
 
 import numpy as np
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from threadpoolctl import threadpool_limits
@@ -213,13 +217,19 @@ def NetPeriods(interval): # training length and first test candle of a model wit
     return samples[training][-1] + 1, samples[test][0] # Net Periods
 
 
+def _agreedSign(training, trainingMargin, test, testMargin): # 1 or -1 if both are beyond their margin to the same side, 0 if not
+
+    training = np.where(np.abs(training) > trainingMargin, np.sign(training), 0)
+    test = np.where(np.abs(test) > testMargin, np.sign(test), 0)
+
+    return np.where(training == test, training, 0).astype(int)
+
+
 def ConfirmedDirection(training, test): # of each cluster : 1 up, -1 down, 0 if the periods disagree or one may be chance
 
     # training , test : price change of each period
 
-    training, test = (np.where(np.abs(x['mean']) > 2 * x['error'], np.sign(x['mean']), 0) for x in (training, test))
-
-    return np.where(training == test, training, 0).astype(int) # Confirmed Direction
+    return _agreedSign(training['mean'], 2 * training['error'], test['mean'], 2 * test['error']) # Confirmed Direction
 
 
 def _known(value, form): # - for unknown values
@@ -230,11 +240,8 @@ def _pair(training, test, form):
     return f"{_known(training, form)} -> {_known(test, form)}"
 
 
-def PrintReport(interval):
+def PrintReport(interval, trainLength, testStart, spaces): # spaces : from AnalyseClusters and AnalysePriceClusters
 
-    trainLength, testStart = NetPeriods(interval)
-    spaces = AnalyseClusters(interval, trainLength, testStart=testStart)
-    spaces['Price'] = AnalysePriceClusters(interval, trainLength, testStart=testStart)
     testLength = len(spaces['S0']['labels']) - testStart
     lastOpen = np.datetime64(dsh.GetDataArray_SQL('rawData_' + interval + '_s', 'openTime')[-1][0], 'ms')
 
@@ -289,10 +296,192 @@ def PrintReport(interval):
         print(f"{name}: cluster {last}, next one: {following}, usual size of the change: {size}")
 
 
+# ---- For consultation : how much the indicators vary in each cluster, and how they relate to the ones of the next candle
+
+def IndicatorTable(interval, trainLength): # names and values of the indicators of the three spaces, side by side
+
+    # values are limited to the training percentiles, as in the clusters. A candle with an invalid indicator has no values
+
+    names, tables = [], []
+
+    for table in SPACES.values():
+        names += [x[1] for x in dsh.cursor.execute(f"PRAGMA table_info({table}{interval}_s)").fetchall()]
+        tables.append(np.array(dsh.GetDataArray_SQL_AllCols(table + interval + '_s'), dtype=float))
+
+    values = np.hstack(tables)
+    values[~np.isfinite(values).all(axis=1)] = np.nan
+    low, high = np.nanpercentile(values[:trainLength], EXTREMES, axis=0)
+
+    return names, np.clip(values, low, high) # Indicator Table
+
+
+def NextCandleCorrelation(values, selected): # [i][j] : indicator i of the selected candles with indicator j of the candle after each one
+
+    # returns the matrix and the number of pairs of candles
+
+    valid = np.isfinite(values).all(axis=1)
+    candles = np.flatnonzero(selected[:-1] & valid[:-1] & valid[1:])
+    current, following = values[candles], values[candles + 1]
+    correlation = np.full((values.shape[1], values.shape[1]), np.nan)
+
+    if len(candles) > 1:
+        rows, columns = (np.flatnonzero(np.ptp(x, axis=0) > 0) for x in (current, following))   # a constant has no correlation
+        current, following = ((x - x.mean(axis=0)) / x.std(axis=0) for x in (current[:, rows], following[:, columns]))
+        correlation[np.ix_(rows, columns)] = current.T @ following / len(candles)
+
+    return correlation, len(candles) # Next Candle Correlation
+
+
+def IndicatorStatistics(values, selected, minSize): # of the selected candles, unknown if they are fewer than minSize
+
+    correlation, pairs = NextCandleCorrelation(values, selected)
+    group = values[selected & np.isfinite(values).all(axis=1)]
+
+    if pairs < minSize:
+        correlation = np.full(correlation.shape, np.nan)
+
+    return {
+        'std': group.std(axis=0, ddof=1) if len(group) >= minSize else np.full(values.shape[1], np.nan),
+        'pairs': pairs,
+        'correlation': correlation,
+    } # Indicator Statistics
+
+
+def CorrelationHolds(training, test): # beyond 2 standard errors, to the same side, in both periods
+
+    margins = [2 / np.sqrt(max(x['pairs'], 1)) for x in (training, test)]
+
+    return _agreedSign(training['correlation'], margins[0], test['correlation'], margins[1]) != 0 # Correlation Holds
+
+
+def AnalyseIndicators(interval, trainLength, testStart, spaces, minSize=MIN_CLUSTER_SIZE): # spaces : as in PrintReport
+
+    # returns the names of the indicators and, for all candles and for each cluster, the statistics of both periods
+
+    names, values = IndicatorTable(interval, trainLength)
+    groups = {'All': np.ones(len(values), dtype=bool)}
+
+    for name, space in spaces.items():
+        for c in range(len(space['transitions'])):
+            groups[f"{name} {c}"] = space['labels'] == c
+
+    return names, {name: {
+        'training': IndicatorStatistics(values[:trainLength], selected[:trainLength], minSize),
+        'test': IndicatorStatistics(values[testStart:], selected[testStart:], minSize),
+    } for name, selected in groups.items()} # Analyse Indicators
+
+
+NEUTRAL, POSITIVE, NEGATIVE = (239, 239, 239), (111, 176, 242), (239, 132, 128)   # grey, blue and red, light enough for black text
+
+
+def _fill(value, full): # grey at 0, full blue at +full, full red at -full
+
+    share = min(abs(value) / full, 1)
+    colour = [round(a + share * (b - a)) for a, b in zip(NEUTRAL, POSITIVE if value > 0 else NEGATIVE)]
+
+    return PatternFill('solid', fgColor='{:02X}{:02X}{:02X}'.format(*colour))
+
+
+def _numberFormat(values): # the same decimals for the whole row, two digits or more of its smallest number
+
+    sizes = np.abs(values[np.isfinite(values) & (values != 0)])
+    smallest = sizes.min() if len(sizes) else 1
+
+    return '0.00' if smallest >= 0.1 else '0.0000' if smallest >= 0.001 else '0.0E+00'
+
+
+def _writeBlock(sheet, title, rows, columns, values, formats, colours, full): # below what the sheet already has
+
+    # formats : one per row. colours : value that gives the colour of each cell, nan for grey text without a colour
+
+    sheet.append([])
+    sheet.append([title, *columns])
+
+    for cell in sheet[sheet.max_row]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(textRotation=90 if cell.column > 1 else 0, horizontal='center' if cell.column > 1 else None)
+
+    for name, line, numberFormat, lineColours in zip(rows, values, formats, colours):
+
+        sheet.append([name] + ['-' if np.isnan(x) else float(x) for x in line])
+
+        for cell, colour in zip(sheet[sheet.max_row][1:], lineColours):
+            cell.number_format = numberFormat
+            cell.alignment = Alignment(horizontal='right')
+            if np.isnan(colour):
+                cell.font = Font(color='666666')
+            else:
+                cell.fill = _fill(colour, full)
+
+
+def SaveIndicatorWorkbook(path, names, groups): # names , groups : from AnalyseIndicators
+
+    periods = (('Training', 'training'), ('Test', 'test'))
+    book = Workbook()
+    sheet = book.active
+    sheet.title = 'STD'
+    sheet.append(["Standard deviation of each indicator, in all candles and in each cluster"])
+    sheet.append(["Blue: varies more than in all candles, red: varies less. Full colour at twice or half"])
+    sheet.append([f"S0 1 is the cluster 1 of S0 in the report. Price 0 has the largest falls and Price {PRICE_CLUSTERS - 1} the largest rises"])
+    sheet.append([f"In all sheets the indicators are limited to their training percentiles {EXTREMES[0]} and {EXTREMES[1]}, as in the clusters"])
+
+    for title, period in periods:
+
+        std = np.column_stack([group[period]['std'] for group in groups.values()])
+        colours = np.full(std.shape, np.nan)
+        known = (std[:, :1] > 0) & (std > 0)
+        colours[known] = np.log2((std / np.where(std[:, :1] > 0, std[:, :1], 1))[known])
+        colours[:, 0] = np.nan   # all candles are the reference
+
+        _writeBlock(sheet, title, names, list(groups), std, [_numberFormat(x) for x in std], colours, 1)
+
+    for name, group in groups.items():
+
+        sheet = book.create_sheet(name)
+        sheet.append([f"{name}: correlation of each indicator ( rows ) with the ones of the next candle ( columns ), "
+                      f"{group['training']['pairs']} training and {group['test']['pairs']} test candles"])
+        sheet.append(["Coloured if it holds: beyond 2 standard errors, to the same side, in training and in test. Full colour at 0.5"])
+        holds = CorrelationHolds(group['training'], group['test'])
+
+        for title, period in periods:
+            correlation = group[period]['correlation']
+            _writeBlock(sheet, title, names, names, correlation, ['0.00'] * len(names), np.where(holds, correlation, np.nan), 0.5)
+
+    for sheet in book:
+        sheet['A1'].font = Font(bold=True)
+        sheet.freeze_panes = 'B1'   # only the names of the indicators : a frozen title would stay above the other period
+        sheet.column_dimensions['A'].width = 17
+        for column in range(2, sheet.max_column + 1):
+            sheet.column_dimensions[get_column_letter(column)].width = 8
+
+    book.save(path) # Save Indicator Workbook
+
+
 def main(arguments=None):
+
     parser = argparse.ArgumentParser(description="Compares the clusters in the training and test periods of the neural net")
     parser.add_argument('--interval', choices=('1d', '1h', '15m'), default='1h')
-    PrintReport(parser.parse_args(arguments).interval)
+    parser.add_argument('--excel', action='store_true',
+                        help="also save the standard deviation and the correlation with the next candle of the indicators of each cluster")
+    options = parser.parse_args(arguments)
+
+    trainLength, testStart = NetPeriods(options.interval)
+    spaces = AnalyseClusters(options.interval, trainLength, testStart=testStart)
+    spaces['Price'] = AnalysePriceClusters(options.interval, trainLength, testStart=testStart)
+
+    PrintReport(options.interval, trainLength, testStart, spaces)
+
+    if options.excel:
+
+        path = f"ExcelData/clusters_{options.interval}.xlsx"
+        os.makedirs("ExcelData", exist_ok=True)
+
+        try:
+            SaveIndicatorWorkbook(path, *AnalyseIndicators(options.interval, trainLength, testStart, spaces))
+        except PermissionError:
+            raise SystemExit(f"{path} is open in another program, close it and run again")
+
+        print(f"\nExcel: {path}")
 
 
 if __name__ == "__main__":

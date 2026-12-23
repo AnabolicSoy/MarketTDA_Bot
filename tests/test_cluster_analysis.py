@@ -2,6 +2,7 @@ import os
 import shutil
 
 import numpy as np
+import openpyxl
 import pytest
 
 import clusterAnalysisModule as cam
@@ -288,6 +289,171 @@ def test_report_says_when_the_last_candle_has_no_cluster(capsys):
                        "(SELECT MAX(rowid) FROM proc_Ord1_Data_1h_s)")
     cam.main(["--interval", "1h"])
     assert "S1: without a cluster" in capsys.readouterr().out
+
+
+# ---- Correlation matrix and standard deviation of each cluster
+
+def test_correlation_pairs_the_indicators_with_the_ones_of_the_next_candle():
+    a = np.random.default_rng(0).normal(size=201)
+    b = np.concatenate([[0], a[:-1]])  # the b of a candle is the a of the one before
+    values = np.column_stack([a, b])
+    correlation, pairs = cam.NextCandleCorrelation(values, np.ones(201, bool))
+    assert pairs == 200
+    assert correlation[0, 1] == pytest.approx(1)
+    np.testing.assert_allclose(correlation, np.corrcoef(values[:-1].T, values[1:].T)[:2, 2:])
+
+
+def test_correlation_uses_only_the_selected_candles():
+    selected = np.random.default_rng(0).random(200) < 0.5
+    # The next value repeats the one of a selected candle and is the opposite of any other
+    values = np.cumprod([1.0, *np.where(selected, 1, -1)])[:, None]
+    selected = np.append(selected, False)
+    assert cam.NextCandleCorrelation(values, selected)[0] == pytest.approx(1)
+    correlation, pairs = cam.NextCandleCorrelation(values, ~selected)
+    assert correlation == pytest.approx(-1)
+    assert pairs == (~selected).sum() - 1  # the last candle has no next one
+
+
+def test_correlation_skips_invalid_candles_and_does_not_know_constant_indicators():
+    values = np.column_stack([np.random.default_rng(0).normal(size=50), np.full(50, 0.1)])
+    values[20] = np.nan
+    correlation, pairs = cam.NextCandleCorrelation(values, np.ones(50, bool))
+    assert pairs == 47  # without the pairs 19-20 and 20-21
+    assert np.isfinite(correlation[0, 0])
+    assert np.isnan(correlation[[0, 1, 1], [1, 0, 1]]).all()
+
+
+@pytest.mark.parametrize("training, test, holds", [
+    ((0.5, 100), (0.4, 100), True),
+    ((-0.5, 100), (-0.4, 100), True),
+    ((0.5, 100), (-0.4, 100), False),    # the other way in the test period
+    ((0.15, 100), (0.4, 100), False),    # may be chance: 2 standard errors of 100 candles are 0.2
+    ((0.5, 100), (0.15, 100), False),
+    ((0.15, 400), (0.15, 400), True),
+    ((np.nan, 100), (0.4, 100), False),
+])
+def test_correlation_only_holds_when_both_periods_agree_beyond_chance(training, test, holds):
+    training, test = ({"correlation": np.array([[r]]), "pairs": pairs} for r, pairs in (training, test))
+    assert cam.CorrelationHolds(training, test).tolist() == [[holds]]
+
+
+def test_indicator_table_has_the_three_spaces_limited_by_the_training_period():
+    fill()
+    dsh.cursor.execute("UPDATE proc_Ord1_Data_1h_s SET EDP = NULL WHERE rowid = "
+                       "(SELECT MAX(rowid) FROM proc_Ord1_Data_1h_s)")
+    names, values = cam.IndicatorTable("1h", 80)
+    assert values.shape == (120, 21)
+    assert [names[i] for i in (0, 9, 10, 16, 17, 20)] == ["DHL", "DTC", "AVPT", "EDP", "close_SOD", "makerVolume_SOD"]
+    first = np.array(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s"), dtype=float)
+    np.testing.assert_allclose(values[:119, :10], np.clip(first[:119], *np.percentile(first[:80], (1, 99), axis=0)))
+    assert np.isnan(values[119]).all()  # a candle with an invalid indicator is not used at all
+
+
+def test_indicators_are_analysed_for_all_candles_and_for_each_cluster():
+    fill(600)
+    spaces = cam.AnalyseClusters("1h", 420, testStart=509)
+    spaces["Price"] = cam.AnalysePriceClusters("1h", 420, testStart=509)
+    names, groups = cam.AnalyseIndicators("1h", 420, 509, spaces)
+    assert list(groups) == ["All", "S0 0", "S0 1", "S1 0", "S1 1", "S2 0", "S2 1", *(f"Price {i}" for i in range(5))]
+    values = cam.IndicatorTable("1h", 420)[1]
+    for period, candles in (("training", slice(0, 420)), ("test", slice(509, 600))):
+        selected = spaces["S1"]["labels"][candles] == 1
+        np.testing.assert_allclose(groups["S1 1"][period]["std"], values[candles][selected].std(axis=0, ddof=1))
+        np.testing.assert_array_equal(groups["S1 1"][period]["correlation"],
+                                      cam.NextCandleCorrelation(values[candles], selected)[0])
+    # The 91 test candles give fewer than 30 to each price group
+    assert np.isnan(groups["Price 0"]["test"]["std"]).all() and np.isnan(groups["Price 0"]["test"]["correlation"]).all()
+
+
+def block(sheet, title):
+    """Names of the rows and columns and the values below a title in the first column."""
+    rows = list(sheet.iter_rows(values_only=True))
+    start = next(i for i, row in enumerate(rows) if row[0] == title)
+    columns = [value for value in rows[start][1:] if value is not None]
+    body = []
+    for row in rows[start + 1:]:
+        if row[0] is None:
+            break
+        body.append(row)
+    return [row[0] for row in body], columns, [list(row[1:len(columns) + 1]) for row in body]
+
+
+def test_workbook_has_the_deviations_and_one_correlation_sheet_per_cluster(capsys):
+    fill(600)
+    cam.main(["--interval", "1h", "--excel"])
+    assert "Excel: ExcelData/clusters_1h.xlsx" in capsys.readouterr().out
+    book = openpyxl.load_workbook("ExcelData/clusters_1h.xlsx")
+    spaces = cam.AnalyseClusters("1h", 420, testStart=509)
+    spaces["Price"] = cam.AnalysePriceClusters("1h", 420, testStart=509)
+    names, groups = cam.AnalyseIndicators("1h", 420, 509, spaces)
+    assert book.sheetnames == ["STD", *groups]
+    for title, period in (("Training", "training"), ("Test", "test")):
+        rows, columns, values = block(book["STD"], title)
+        assert (rows, columns) == (names, list(groups))
+        assert values[3][2] == pytest.approx(groups["S0 1"][period]["std"][3])
+        rows, columns, values = block(book["S0 1"], title)
+        assert rows == columns == names
+        np.testing.assert_allclose(np.array(values, dtype=float), groups["S0 1"][period]["correlation"])
+    assert {cell for row in block(book["Price 0"], "Test")[2] for cell in row} == {"-"}  # too few candles
+
+
+def test_only_the_correlations_that_hold_have_a_colour():
+    fill(600)
+    noise = np.random.default_rng(0).normal(size=600).tolist()  # the other indicators all follow each other
+    dsh.cursor.executemany("UPDATE proc_Ord0_Data_1h_s SET DP = ? WHERE rowid = ? + (SELECT MIN(rowid) FROM proc_Ord0_Data_1h_s)",
+                           [(value, i) for i, value in enumerate(noise)])
+    cam.main(["--interval", "1h", "--excel"])
+    book = openpyxl.load_workbook("ExcelData/clusters_1h.xlsx")
+    spaces = {"S0": cam.AnalyseClusters("1h", 420, testStart=509)["S0"]}
+    all_ = cam.AnalyseIndicators("1h", 420, 509, spaces)[1]["All"]
+    holds = cam.CorrelationHolds(all_["training"], all_["test"])
+    assert holds.any() and not holds.all()
+    sheet = book["All"]
+    first = next(row[0].row for row in sheet.iter_rows() if row[0].value == "Training") + 1
+    coloured = [[sheet.cell(first + i, 2 + j).fill.fill_type == "solid" for j in range(21)] for i in range(21)]
+    np.testing.assert_array_equal(coloured, holds)
+
+
+def test_workbook_numbers_can_be_compared_along_a_row(tmp_path):
+    std = np.array([[1.44e-6, 2.5e-5], [0.00144, 0.5], [0.0144, 0.5], [0.144, 1440], [0, np.nan]])
+    groups = {}
+    for name, column in zip(("All", "S0 0"), std.T):
+        period = {"std": column, "pairs": 50, "correlation": np.full((5, 5), 0.0004)}
+        groups[name] = {"training": period, "test": period}
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", list("abcde"), groups)
+    book = openpyxl.load_workbook(tmp_path / "x.xlsx")
+    first = next(row[0].row for row in book["STD"].iter_rows() if row[0].value == "Training") + 1
+    formats = [[cell.number_format for cell in row] for row in book["STD"].iter_rows(first, first + 4, 2, 3)]
+    # The same decimals in the whole row, two digits or more of its smallest number
+    assert formats == [["0.0E+00"] * 2, ["0.0000"] * 2, ["0.0000"] * 2, ["0.00"] * 2, ["0.00"] * 2]
+    assert {cell.number_format for row in book["S0 0"].iter_rows(min_col=2) for cell in row
+            if isinstance(cell.value, float)} == {"0.00"}
+
+
+def test_only_the_names_of_the_indicators_stay_in_view(tmp_path):
+    period = {"std": np.ones(2), "pairs": 50, "correlation": np.ones((2, 2))}
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", ["a", "b"], {"All": {"training": period, "test": period}})
+    # A frozen first block would leave the title "Training" above the values of the test period
+    assert {sheet.freeze_panes for sheet in openpyxl.load_workbook(tmp_path / "x.xlsx")} == {"B1"}
+
+
+def test_a_cluster_too_small_has_a_sheet_that_says_so(tmp_path):
+    period = {"std": np.full(2, np.nan), "pairs": 12, "correlation": np.full((2, 2), np.nan)}
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", ["a", "b"], {"S0 1": {"training": period, "test": period}})
+    sheet = openpyxl.load_workbook(tmp_path / "x.xlsx")["S0 1"]
+    assert "12 training" in sheet["A1"].value
+    assert block(sheet, "Training") == (["a", "b"], ["a", "b"], [["-", "-"], ["-", "-"]])
+
+
+def test_workbook_open_in_another_program_is_explained(monkeypatch):
+    fill(600)
+
+    def save(self, path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(openpyxl.Workbook, "save", save)
+    with pytest.raises(SystemExit, match="clusters_1h.xlsx is open in another program"):
+        cam.main(["--interval", "1h", "--excel"])
 
 
 # ---- Model input
