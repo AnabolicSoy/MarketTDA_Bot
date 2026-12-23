@@ -482,24 +482,27 @@ def EvaluateFormula(name,Y,reference):
     return ScorePrediction( predict(X[test]) , Y[test] , reference[test] )
 
 
-# range ( DHL ) of the candle after the last one in the data base, with the simple formula fitted on all of them
-# for intervals with too few candles for a network , None if there are less than 50
+# range ( DHL ) of the 24 hours after the last 1h candle in the data base , with the simple formula fitted on all the candles
+# a network would need more days , None if there are less than 50
 
-def PredictNextRange(modelTimeInterval):
+def PredictNextDay():
 
-    table = LoadInputTable(modelTimeInterval,formulaDataTypes)
+    table = LoadInputTable('1h',formulaDataTypes)
 
-    longMeans = [ x for x,window in enumerate(rangeWindows) if window * 10 > len(table) ]
-    table = np.delete( table , longMeans , axis = 1 )   ## they would leave few samples , and the error is higher with them
-
-    DHL = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL') , dtype = float ).reshape(-1,1)
-
-    sampleIndex = ValidSampleIndex(table,DHL,0)
-
-    if len(table) < 50 or not np.isfinite(table[-1]).all():
+    if len(table) < 50 * 24:
         return None
 
-    predict = FitLeastAbsolute( table[sampleIndex] , DHL[sampleIndex+1,0] )
+    means,hours,week = np.split( table , [ len(rangeWindows) , len(rangeWindows) + 24 ] , axis = 1 )
+
+    nextWeekday = hours @ np.arange(24).reshape(-1,1) / 24     ## part of the 24 hours in the weekday after the one of the first hour
+    table = np.hstack( [ means , ( 1 - nextWeekday ) * week + nextWeekday * np.roll(week,1,axis=1) ] )
+
+    high,low = np.array( dsh.GetDataArray_SQL('rawData_1h_s','high,low') , dtype = float ).T
+    DHL = np.lib.stride_tricks.sliding_window_view(high,24).max(axis=1) / np.lib.stride_tricks.sliding_window_view(low,24).min(axis=1) * 100     ## of the 24 candles that start with each one
+
+    sampleIndex = ValidSampleIndex( table[:len(DHL)] , DHL.reshape(-1,1) , 0 )
+
+    predict = FitLeastAbsolute( table[sampleIndex] , DHL[sampleIndex+1] )
 
     return max( 100.0 , float( predict(table[-1:])[0] ) )   ## the high is never below the low
 

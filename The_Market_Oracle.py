@@ -201,10 +201,10 @@ def ProcessAllData():
     print("ProcessAllData --- End") # Process All Data
 
 
-RANGE_MODELS = { '1d' : None , '1h' : 'DHL_1h_V' , '15m' : 'DHL_15m_V' }   # trained models in NN , None : simple formula, there are too few daily candles for a network
+RANGE_MODELS = { '1d' : ('1h',None) , '1h' : ('1h','DHL_1h_V') , '15m' : ('15m','DHL_15m_V') }   # candles used and trained model in NN , None : next 24 hours with the simple formula
 
 
-RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 72% to 87% in each year since 2019 )
+RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 74% to 88% in each year since 2019 )
 
 
 def RangeText(DHL): # None : too few candles for the prediction
@@ -220,7 +220,9 @@ def RangeText(DHL): # None : too few candles for the prediction
 
 def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # only 1h has a line for the price
 
-    texts = [ f" Candle : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
+    start = "From" if interval == '1d' else "Candle"   # 1d : next 24 hours
+
+    texts = [ f" {start} : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
 
     for label,text in zip(lb_prediction[interval],texts):
         label.configure(text = text)
@@ -232,13 +234,13 @@ def ClearPredictions():
         ShowPrediction(interval)
 
 
-def PredictCandle(): # next candle of each interval
+def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     print("PredictCandle --- Start")
 
     ClearPredictions() # an error must not leave the previous ones
 
-    intervals = [ x for x in RANGE_MODELS if len(OpenTimes(x)) > 0 ] # "Add Raw Data" can import a single interval
+    intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
 
     if len(intervals) == 0:
         raise ValueError("there are no candles, import data first")
@@ -247,16 +249,16 @@ def PredictCandle(): # next candle of each interval
 
     for interval in intervals:
 
-        model = RANGE_MODELS[interval]
+        candles,model = RANGE_MODELS[interval]
 
-        DHL = nnm.PredictNextRange(interval) if model is None else nnm.PredictNextCandle(model)["DHL"]
+        DHL = nnm.PredictNextDay() if model is None else nnm.PredictNextCandle(model)["DHL"]
 
         priceChange = "---"
 
         if interval == '1h': # DP_1h has more error than "the price does not change"
             priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
 
-        openTime = nnm.NextOpenTime(interval)
+        openTime = nnm.NextOpenTime(candles)
 
         closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
 

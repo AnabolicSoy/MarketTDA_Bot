@@ -301,49 +301,37 @@ def test_evaluation_needs_a_price_or_range_output():
         nnm.EvaluateModel("m")
 
 
-# ---- PredictNextRange
+# ---- PredictNextDay
 
-def daily_ranges(count):
-    """The range only depends on the weekday; the first candle opens on a thursday (01/01/1970)."""
-    by_weekday = 102 + np.random.default_rng(0).permutation(7) / 2
-    fill("proc_Ord0_Data_1d_s", [[by_weekday[i % 7]] + [100.0] * 15 for i in range(count)])
-    fill("rawData_1d_s", [[1] * 7 + [i * 86_400_000] for i in range(count)])
-    return by_weekday
-
-
-@pytest.mark.parametrize("count", [50, 100, 300, 301])  # 50, 100 and 300 days can be chosen in the window
-def test_next_range_is_the_one_of_the_next_weekday(count):
-    by_weekday = daily_ranges(count)
-    assert nnm.PredictNextRange("1d") == pytest.approx(by_weekday[count % 7], abs=0.01)
+def rising_candles(ranges):
+    """1h candles with these ranges, in % of the low; each one starts where the previous one ended. 01/01/1970 was a thursday."""
+    high = 100 * np.cumprod(1 + np.array(ranges) / 100)
+    fill("proc_Ord0_Data_1h_s", [[100.0 + x] + [100.0] * 9 for x in ranges])
+    fill("rawData_1h_s", [[1, float(y), float(y / (1 + x / 100)), 1, 1, 1, 1, i * 3_600_000] for i, (x, y) in enumerate(zip(ranges, high))])
 
 
-def test_next_range_needs_50_candles():
-    daily_ranges(49)
-    assert nnm.PredictNextRange("1d") is None
+@pytest.mark.parametrize("hours, sunday, monday, tuesday", [(53 * 24 - 12, 12, 12, 0), (53 * 24, 0, 24, 0), (54 * 24, 0, 0, 24)])
+def test_next_day_is_the_range_of_the_24_hours_ahead(hours, sunday, monday, tuesday):
+    rising_candles([0.2 if (x // 24 + 3) % 7 == 0 else 0.1 for x in range(hours)])  # twice as much on mondays
+    assert nnm.PredictNextDay() == pytest.approx(100 * 1.001 ** (sunday + tuesday) * 1.002 ** monday, abs=0.1)
 
 
-@pytest.mark.parametrize("count", [50, 100, 205, 300, 1000])
-def test_long_means_do_not_use_up_the_samples_of_the_fit(count, monkeypatch):
-    samples = []
-    fit = nnm.FitLeastAbsolute
-    monkeypatch.setattr(nnm, "FitLeastAbsolute", lambda X, Y: samples.append(len(X)) or fit(X, Y))
-    daily_ranges(count)
-    nnm.PredictNextRange("1d")
-    assert samples[0] >= 0.9 * count
+def test_next_day_needs_50_days():
+    rising_candles([0.1] * 1199)
+    assert nnm.PredictNextDay() is None
 
 
-def test_next_range_is_never_negative():
-    # Ranges that shrink to almost nothing: the next step of the line is below zero
-    daily_ranges(300)
-    fill("proc_Ord0_Data_1d_s", [[100 + (299 - i) / 100] + [100.0] * 15 for i in range(300)])
-    assert nnm.PredictNextRange("1d") == 100
+def test_next_day_is_never_negative():
+    # Ranges that shrink to nothing: the next step of the line is below zero
+    rising_candles(np.linspace(0.5, 0, 1200).tolist())
+    assert nnm.PredictNextDay() == 100
 
 
-def test_next_range_rejects_processed_data_older_than_the_candles():
-    daily_ranges(300)
-    dsh.AddData2DArray_SQL("rawData_1d_s", [[1] * 7 + [300 * 86_400_000]])
+def test_next_day_rejects_processed_data_older_than_the_candles():
+    rising_candles([0.1] * 1200)
+    dsh.AddData2DArray_SQL("rawData_1h_s", [[1] * 7 + [1200 * 3_600_000]])
     with pytest.raises(ValueError, match="Clear and Process Raw Data"):
-        nnm.PredictNextRange("1d")
+        nnm.PredictNextDay()
 
 
 # ---- ReportModel
