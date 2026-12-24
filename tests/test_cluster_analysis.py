@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 
 import numpy as np
@@ -30,6 +31,18 @@ def test_number_of_clusters_is_found_from_the_data():
     for i in range(3):
         assert set(labels[i::3]) == {labels[i]}
     assert len(set(labels[:3])) == 3
+
+
+def test_up_to_eight_clusters_can_be_found():
+    corners = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    assert len(cam.FitClusters(blobs(160, corners))["centroids"]) == 8
+
+
+def test_number_of_clusters_comes_from_the_whole_period(monkeypatch):
+    # The scores use a sample of the candles, and here the second group only appears near the end
+    monkeypatch.setattr(cam, "SILHOUETTE_SAMPLE", 100)
+    data = np.vstack([blobs(150, [(0, 0)]), blobs(50, [(10, 10)])])
+    assert np.bincount(cam.AssignClusters(cam.FitClusters(data), data)).tolist() == [150, 50]
 
 
 def test_finding_the_clusters_does_not_leave_the_app_with_one_thread():
@@ -83,8 +96,10 @@ def test_constant_column_is_harmless():
 
 
 def test_too_few_valid_candles_is_an_error():
-    with pytest.raises(ValueError):
-        cam.FitClusters([[None, 1]] * 50 + [[1, 2], [3, 4]])
+    data = blobs(9, THREE).tolist() + [[None, 1]] * 50
+    assert len(cam.FitClusters(data)["centroids"]) == 3
+    with pytest.raises(ValueError, match="only 8 valid candles to cluster, more than 8 are needed"):
+        cam.FitClusters(data[1:])
 
 
 # ---- TransitionMatrix
@@ -120,6 +135,7 @@ def test_price_change_has_its_standard_error_and_its_size_in_any_direction():
     np.testing.assert_allclose(result["amplitude"], [0.2, 0.3])
 
 
+@pytest.mark.filterwarnings("error")  # numpy would warn in the middle of the report
 def test_price_change_counts_the_rises_among_the_candles_that_moved():
     result = cam.NextPriceChange([0, 0, 0, 0, 1, 1], [0.1, 0.0, -0.2, 0.3, 0.0, 0.0], 2, 2)
     assert result["rises"][0] == pytest.approx(2 / 3)
@@ -132,6 +148,12 @@ def test_small_clusters_have_no_average_change():
     assert np.isnan(result["mean"][1])
     assert result["size"].tolist() == [3, 1]
     assert np.isnan([result["error"][1], result["amplitude"][1], result["rises"][1]]).all()
+
+
+def test_small_clusters_are_the_ones_below_the_minimum_of_the_module():
+    count = cam.MIN_CLUSTER_SIZE
+    result = cam.NextPriceChange([0] * count + [1] * (count - 1), [0.1] * (2 * count - 1), 2)
+    assert np.isnan(result["mean"]).tolist() == [False, True]
 
 
 # ---- AnalyseClusters
@@ -156,6 +178,7 @@ def test_analysis_covers_the_three_spaces():
         labels = space["labels"]
         assert len(labels) == 120
         np.testing.assert_allclose(space["transitions"], [[0, 1], [1, 0]])
+        assert space["transitionCounts"].sum() == space["priceChange"]["size"].sum() == 79  # between 80 candles
         change = np.array(close[1:80]) / np.array(close[:79]) - 1
         assert space["priceChange"]["mean"][labels[0]] == pytest.approx(change[0::2].mean())
 
@@ -193,11 +216,12 @@ def test_analysis_of_the_test_period_uses_only_its_candles():
 TABLES = ("rawData", "proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta")
 
 
-def test_report_without_candles_says_to_import_them():
+@pytest.mark.parametrize("interval", ["1d", "1h", "15m"])
+def test_report_without_candles_says_to_import_them(interval):
     for table in TABLES:
-        dsh.DeleteLibrary_SQL(f"{table}_1h_s")
-    with pytest.raises(SystemExit, match="^import the 1h candles first$"):
-        cam.main(["--interval", "1h"])
+        dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
+    with pytest.raises(SystemExit, match=f"^import the {interval} candles first$"):
+        cam.main(["--interval", interval])
 
 
 def test_report_of_candles_without_time_says_to_import_them():
@@ -249,6 +273,12 @@ def test_price_clusters_go_from_the_largest_falls_to_the_largest_rises():
     assert cam.PriceClusters(CYCLE * 4, limits).tolist() == [-1] + [3, 0, 2, 4, 1] * 4  # the first candle has no change
 
 
+def test_price_clusters_have_the_same_number_of_training_candles():
+    changes = np.random.default_rng(0).normal(size=150)
+    # 101 training candles have 100 changes
+    assert np.bincount(cam.PriceClusters(changes, cam.PriceLimits(changes, 101))[1:101]).tolist() == [20] * 5
+
+
 def test_price_limits_ignore_everything_after_the_training_period():
     changes = np.random.default_rng(0).normal(size=150)
     # 101 training candles have 100 changes
@@ -276,8 +306,8 @@ def test_price_cluster_analysis_finds_what_follows_each_group():
     ((0.3, 0.1), (0.5, 0.2), 1),
     ((-0.3, 0.1), (-0.5, 0.2), -1),
     ((0.3, 0.1), (-0.5, 0.2), 0),        # the other way in the test period
-    ((0.1, 0.1), (0.5, 0.2), 0),         # may be chance in training
-    ((0.3, 0.1), (0.1, 0.2), 0),         # may be chance in the test period
+    ((0.15, 0.1), (0.5, 0.2), 0),        # may be chance in training
+    ((0.3, 0.1), (0.3, 0.2), 0),         # may be chance in the test period
     ((np.nan, np.nan), (0.5, 0.2), 0),   # too small a cluster
 ])
 def test_direction_is_only_confirmed_when_both_periods_agree_beyond_chance(training, test, direction):
@@ -300,13 +330,56 @@ def test_periods_are_the_ones_of_a_model(create):
 
 def test_report_shows_training_next_to_test(capsys):
     fill(600)
-    cam.main(["--interval", "1h"])
+    cam.main([])
     report = capsys.readouterr().out
+    assert "Excel" not in report  # only when asked for
     # 598 samples : candles 1 to 598. The training part ends in candle 419 and the test part starts in candle 509
     assert "1h: clusters fitted on the first 420 candles, test on the 91 candles from 509 on" in report
     assert all(f"{space}: 2 clusters" in report for space in cam.SPACES)
     natural = report[:report.index("Price: ")]
     assert natural.count("0% -> 0%") == natural.count("100% -> 100%") == 6  # each cluster always goes to the other one
+
+
+def test_report_uses_the_periods_of_the_net(monkeypatch):
+    shown = []
+    monkeypatch.setattr(cam, "PrintReport", lambda *values: shown.append(values))
+    fill(600)
+    cam.main([])
+    (interval, trainLength, testStart, spaces), = shown
+    assert (interval, trainLength, testStart) == ("1h", 420, 509)
+    assert list(spaces) == ["S0", "S1", "S2", "Price"]
+    # The first candle has no price change, so it is in no price cluster
+    assert [space["transitionCounts"].sum() for space in spaces.values()] == [419, 419, 419, 418]
+    assert [space["test"]["transitionCounts"].sum() for space in spaces.values()] == [90] * 4
+
+
+def test_report_has_each_value_in_its_column(capsys):
+    def period(**values):
+        return {name: np.array(value) for name, value in values.items()}
+
+    fill(20)
+    space = {
+        "labels": np.array([0, 1] * 10),
+        "transitions": np.array([[0.9, 0.1], [0.3, 0.7]]),
+        "priceChange": period(size=[30, 10], amplitude=[0.011, 0.022], rises=[0.51, 0.49],
+                              mean=[0.002, -0.001], error=[0.0005, 0.0002]),
+        "test": {
+            "transitions": np.array([[0.8, 0.2], [0.4, 0.6]]),
+            "priceChange": period(size=[6, 4], amplitude=[0.013, 0.024], rises=[0.53, 0.47],
+                                  mean=[0.003, -0.004], error=[0.0007, 0.0009]),
+        },
+    }
+    cam.PrintReport("1h", 14, 17, {"S0": space})
+    report = [re.split(r"\s{2,}", line.strip()) for line in capsys.readouterr().out.splitlines()]
+    start = report.index(["cluster", "candles", "up or down", "rises", "average", "margin", "direction"])
+    assert report[start + 1:start + 6] == [
+        ["0", "75% -> 60%", "1.100% -> 1.300%", "51% -> 53%", "0.200% -> 0.300%", "0.100% -> 0.140%", "up"],
+        ["1", "25% -> 40%", "2.200% -> 2.400%", "49% -> 47%", "-0.100% -> -0.400%", "0.040% -> 0.180%", "down"],
+        ["to", "0", "1"],
+        ["from 0", "90% -> 80%", "10% -> 20%"],
+        ["from 1", "30% -> 40%", "70% -> 60%"],
+    ]
+    assert report[-1] == ["S0: cluster 1, next one: 1 70%, 0 30%, usual size of the change: 2.200%"]
 
 
 def test_report_confirms_a_planted_direction(capsys):
@@ -398,6 +471,27 @@ def test_only_one_correlation_in_twenty_passes_the_margin_by_chance(kind):
     assert 0.02 < (np.abs(correlation) > margin)[unrelated].mean() < 0.08
 
 
+def test_margin_of_a_strong_correlation_holds_in_calm_and_agitated_weeks():
+    rng = np.random.default_rng(0)
+    volatility = np.repeat(np.exp(0.5 * rng.normal(size=60)), 100)[:, None]
+    first = rng.normal(size=(6000, 100))
+    follows = 0.6 * first + 0.8 * rng.normal(size=(6000, 100))  # each one follows an indicator of the candle before
+    values = np.hstack([first * volatility, np.roll(follows * volatility, 1, axis=0)])
+    correlation, margin, _ = cam.NextCandleCorrelation(values, np.ones(6000, bool), 100)
+    pairs = np.arange(100), np.arange(100, 200)
+    assert 0.01 < (np.abs(correlation[pairs] - 0.6) > margin[pairs]).mean() < 0.1
+
+
+@pytest.mark.parametrize("count, known", [(30, True), (29, False)])
+def test_statistics_of_a_cluster_need_a_minimum_of_candles(count, known):
+    values = np.random.default_rng(0).normal(size=(60, 2))
+    result = cam.IndicatorStatistics(values, np.arange(60) < count, 10, 30)
+    assert result["pairs"] == count
+    for key in ("std", "correlation", "margin"):
+        assert (np.isfinite if known else np.isnan)(result[key]).all()
+
+
+@pytest.mark.filterwarnings("error")
 def test_correlation_has_no_margin_in_a_single_week():
     values = np.random.default_rng(0).normal(size=(100, 2))
     correlation, margin, _ = cam.NextCandleCorrelation(values, np.ones(100, bool), 100)
@@ -439,12 +533,16 @@ def test_indicators_are_analysed_for_all_candles_and_for_each_cluster():
     assert list(groups) == ["All", "S0 0", "S0 1", "S1 0", "S1 1", "S2 0", "S2 1", *(f"Price {i}" for i in range(5))]
     values = cam.IndicatorTable("1h", 420)[1]
     for period, candles in (("training", slice(0, 420)), ("test", slice(509, 600))):
-        selected = spaces["S1"]["labels"][candles] == 1
-        np.testing.assert_allclose(groups["S1 1"][period]["std"], values[candles][selected].std(axis=0, ddof=1))
-        for key, expected in zip(("correlation", "margin"), cam.NextCandleCorrelation(values[candles], selected, 168)):
-            np.testing.assert_array_equal(groups["S1 1"][period][key], expected)  # 168 hours in a week
+        labels = spaces["S1"]["labels"][candles]
+        for name, selected in (("All", labels >= 0), ("S1 0", labels == 0), ("S1 1", labels == 1)):
+            group = groups[name][period]
+            np.testing.assert_allclose(group["std"], values[candles][selected].std(axis=0, ddof=1))
+            for key, expected in zip(("correlation", "margin"), cam.NextCandleCorrelation(values[candles], selected, 168)):
+                np.testing.assert_array_equal(group[key], expected)  # 168 hours in a week
     # The 91 test candles give fewer than 30 to each price group
     assert np.isnan(groups["Price 0"]["test"]["std"]).all() and np.isnan(groups["Price 0"]["test"]["correlation"]).all()
+    smaller = cam.AnalyseIndicators("1h", 420, 509, spaces, minSize=5)[1]["Price 0"]["test"]
+    assert np.isfinite(smaller["std"]).all() and np.isfinite(smaller["correlation"]).all()
 
 
 def block(sheet, title):
@@ -492,6 +590,35 @@ def test_only_the_correlations_that_hold_have_a_colour(tmp_path):
     first = next(row[0].row for row in sheet.iter_rows() if row[0].value == "Training") + 1
     coloured = [[sheet.cell(first + i, 2 + j).fill.fill_type == "solid" for j in range(21)] for i in range(21)]
     np.testing.assert_array_equal(coloured, holds)
+
+
+def test_workbook_colours_are_the_ones_of_its_notes(tmp_path):
+    def period(std, correlation, pairs):
+        # Only the first indicator has correlations beyond the margin
+        matrix = np.vstack([correlation, np.full((3, 4), 0.05)])
+        return {"std": np.array(std), "pairs": pairs, "correlation": matrix, "margin": np.full((4, 4), 0.1)}
+
+    def colours(sheet, title):
+        first = next(row[0].row for row in sheet.iter_rows() if row[0].value == title) + 1
+        return [[cell.fill.fgColor.rgb[2:] if cell.fill.fill_type else None for cell in row[1:]]
+                for row in sheet.iter_rows(first, first + 3)]
+
+    grey, blue, red, half = "EFEFEF", "6FB0F2", "EF8480", "AFD0F0"
+    groups = {
+        "All": {"training": period([1, 1, 1, 1], [0] * 4, 90), "test": period([2, 2, 2, 2], [0] * 4, 30)},
+        "S0 0": {"training": period([2, 0.5, 4, 1], [0.5, -0.5, 0.25, 1], 60),
+                 "test": period([4, 4, 1, np.nan], [0.25, -0.5, 0.5, 0.5], 20)},
+    }
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", list("abcd"), groups)
+    book = openpyxl.load_workbook(tmp_path / "x.xlsx")
+    # Full blue at twice the deviation of all candles, full red at half of it. All candles are the reference
+    assert colours(book["STD"], "Training") == [[None, blue], [None, red], [None, blue], [None, grey]]
+    assert colours(book["STD"], "Test") == [[None, blue], [None, blue], [None, red], [None, None]]
+    # Full colour at 0.5
+    nothing = [[None] * 4] * 3
+    assert colours(book["S0 0"], "Training") == [[blue, red, half, blue], *nothing]
+    assert colours(book["S0 0"], "Test") == [[half, red, blue, blue], *nothing]
+    assert "60 training and 20 test candles" in book["S0 0"]["A1"].value
 
 
 def test_workbook_numbers_can_be_compared_along_a_row(tmp_path):
