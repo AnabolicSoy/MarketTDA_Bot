@@ -1,5 +1,4 @@
 import os
-import shutil
 import warnings
 
 import numpy as np
@@ -13,10 +12,11 @@ ORD0_1H = ["DHL", "DOC", "DHO", "DLC", "DV", "DVM8", "DTMR", "DTMRMA8", "DP", "D
 
 
 @pytest.fixture(autouse=True)
-def clean_models():
-    yield
-    for name in os.listdir("NN"):
-        shutil.rmtree(os.path.join("NN", name))
+def models_folder(tmp_path, monkeypatch):
+    """A folder of models for each test: what one leaves behind does not reach the next ones."""
+    os.mkdir(tmp_path / "NN")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(nnm, "fileAdress", str(tmp_path) + "/NN/")
 
 
 def fill(table, rows):
@@ -46,9 +46,10 @@ def saved(name="m"):
 
 
 def predictable_candles(count=400, seed=0, target="DP"):
-    """The next target value is a linear function of the current DV; everything else is noise."""
+    """The next target value is a linear function of the current DV; everything else is noise.
+    The spread of inputs and output is not 1, so that a wrong normalization shows."""
     rng = np.random.default_rng(seed)
-    rows = rng.normal(100, 1, (count, 10))
+    rows = rng.normal(100, 3, (count, 10))
     rows[1:, ORD0_1H.index(target)] = 100 + 0.5 * (rows[:-1, ORD0_1H.index("DV")] - 100)
     return rows.tolist()
 
@@ -64,6 +65,14 @@ def test_history_holds_the_previous_candles():
     assert x[0].tolist() == p0[1] + s[1] + p0[0] + s[0]
     assert len(x) == len(y) == 4
     assert y[0, 0] == p0[2][8]
+
+
+def test_model_keeps_its_settings():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    create(neurons=(7, 5), history=1, outputs=("DP", "DV"), activation="tanh", loss="mae", rate="0.02")
+    assert nnm.ReadMetaData("m") == {
+        "neuronStructure_Array": [7, 5], "actFunc": "tanh", "modelTimeInerval": "1h", "dataType_Array": ["P0"],
+        "regressionMod": 1, "outputIndex_Array": ["DP", "DV"], "optimizer_": "adam", "loss_": "mae", "learningRate": "0.02"}
 
 
 def test_hidden_layers_use_the_requested_sizes():
@@ -106,6 +115,27 @@ def test_valid_sample_index_gives_the_current_candle_of_each_sample():
     assert nnm.ValidSampleIndex(table, table[:, [8]], 1).tolist() == [1, 2, 5, 6]
 
 
+def test_sample_with_an_invalid_output_is_skipped():
+    table = np.array(numbered(8, 10), dtype=float)
+    outputs = table[:, [8]].copy()
+    outputs[3] = np.nan
+    assert nnm.ValidSampleIndex(table, outputs, 1).tolist() == [1, 3, 4, 5, 6]
+
+
+@pytest.mark.parametrize("types", [("P0",), ("P0", "C")])
+def test_model_needs_at_least_one_valid_sample(types):
+    fill("proc_Ord0_Data_1h_s", numbered(1, 10))
+    with pytest.raises(ValueError, match="no valid samples"):
+        create(types=types)
+
+
+def test_model_rejects_inputs_and_outputs_of_different_candles():
+    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill("secondOrderDelta_1h_s", numbered(5, 4))
+    with pytest.raises(ValueError, match="length mismatch between inputs and outputs"):
+        create(types=("S",))
+
+
 def test_raw_candles_use_only_price_and_volume_columns():
     # rawData_* may also hold the candle time, which is not an indicator
     columns = dsh.cursor.execute("PRAGMA table_info(rawData_1h_s)").fetchall()
@@ -114,6 +144,15 @@ def test_raw_candles_use_only_price_and_volume_columns():
     fill("proc_Ord0_Data_1h_s", numbered(4, 10))
     create(types=("R",))
     assert saved()[0].tolist() == [row[:7] for row in rows[:3]]
+
+
+def test_distances_to_the_15m_candles_are_an_input_of_1h_only():
+    fill("nestedVertexComputation_1h_15min_s", numbered(4, 3))
+    fill("proc_Ord0_Data_1h_s", numbered(4, 10))
+    create(types=("N",))
+    assert saved()[0].tolist() == numbered(3, 3)
+    with pytest.raises(ValueError, match="not available for 15m : N"):
+        nnm.LoadInputTable("15m", ["N"])
 
 
 def test_new_model_loads_without_warnings():
@@ -144,14 +183,16 @@ def test_split_is_ordered_70_15_15():
 
 def test_normalization_is_computed_on_the_training_part_only():
     rows = np.array(predictable_candles(201))
+    rows[:, 0] = 7  # constant, as the hour of the candle in a daily model
     rows[150:] += 1000
     fill("proc_Ord0_Data_1h_s", rows.tolist())
     create()
     nnm.TrainModel("m", 1, 32, 5)
     x, y = saved()
-    norm = np.load("NN/m/normalization.npz")
+    norm = nnm.LoadNormalization("m")
     np.testing.assert_allclose(norm["inputMean"], x[:140].mean(axis=0))
-    np.testing.assert_allclose(norm["inputStd"], x[:140].std(axis=0))
+    assert norm["inputStd"][0] == 1  # and not a division by zero
+    np.testing.assert_allclose(norm["inputStd"][1:], x[:140, 1:].std(axis=0))
     np.testing.assert_allclose(norm["outputMean"], y[:140].mean(axis=0))
     np.testing.assert_allclose(norm["outputStd"], y[:140].std(axis=0))
 
@@ -162,7 +203,7 @@ def test_training_stops_early_and_keeps_the_best_weights():
     history = nnm.TrainModel("m", 500, 32, 5)
     assert len(history["val_loss"]) < 500
     x, y = saved()
-    norm = np.load("NN/m/normalization.npz")
+    norm = nnm.LoadNormalization("m")
     _, val, _ = nnm.SplitByTime(len(x))
     model = nnm.keras.models.load_model("NN/m/modelData.keras")
     loss = model.evaluate((x[val] - norm["inputMean"]) / norm["inputStd"],
@@ -191,11 +232,11 @@ def test_prediction_uses_the_latest_candles_in_original_units():
     rows = predictable_candles()
     fill_processed(rows)
     create(neurons=(16,), history=1, rate="0.03")
-    nnm.TrainModel("m", 40, 32, 10)
+    nnm.TrainModel("m", 15, 32, 10)
     rows.append([100.0] * 10)
-    rows[-1][ORD0_1H.index("DV")] = 101.5
+    rows[-1][ORD0_1H.index("DV")] = 104.5
     fill_processed(rows)
-    assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(100.75, abs=0.2)
+    assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(102.25, abs=0.6)
 
 
 def test_prediction_rejects_invalid_latest_candle():
@@ -231,7 +272,7 @@ def test_prediction_rejects_processed_data_older_than_the_candles():
 def test_evaluation_compares_against_both_baselines_on_the_test_part():
     fill("proc_Ord0_Data_1h_s", predictable_candles())
     create(neurons=(16,), rate="0.03")
-    nnm.TrainModel("m", 40, 32, 10)
+    nnm.TrainModel("m", 15, 32, 10)
     result = nnm.EvaluateModel("m")
     _, y = saved()
     actual = y[nnm.SplitByTime(len(y))[2], 0]
@@ -241,6 +282,7 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
     assert result["linear"]["direction"] == 100
     assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
     assert result["model"]["direction"] > 85
+    assert "formula" not in result  # it only predicts ranges
 
 
 def test_range_is_compared_with_the_range_of_the_current_candle():
@@ -256,7 +298,7 @@ def test_range_is_compared_with_the_range_of_the_current_candle():
 def test_range_evaluation_scores_error_and_direction():
     fill_processed(predictable_candles(target="DHL"))
     create(neurons=(16,), outputs=("DHL",), rate="0.03")
-    nnm.TrainModel("m", 40, 32, 10)
+    nnm.TrainModel("m", 15, 32, 10)
     result = nnm.EvaluateModel("m")
     assert result["linear"]["mae"] == pytest.approx(0, abs=1e-6)
     assert result["linear"]["direction"] == 100
@@ -289,24 +331,41 @@ def test_range_evaluation_includes_the_formula_whatever_the_model_inputs():
     assert result["formula"]["mae"] < result["linear"]["mae"]
 
 
+def formula_score(y):
+    return nnm.EvaluateFormula("m", y, np.load("NN/m/Current_Data.npy")[:, 0])
+
+
 def test_formula_is_fitted_on_the_training_part_only():
     ranges_by_hour()
     create(outputs=("DHL",))
-    nnm.TrainModel("m", 1, 256, 5)
-    before = nnm.EvaluateModel("m")["formula"]
-    y = np.load("NN/m/Output_Data.npy")
+    y = saved()[1][:, 0]
+    before = formula_score(y)
     y[nnm.SplitByTime(len(y))[1]] += 50
-    np.save("NN/m/Output_Data.npy", y)
-    assert nnm.EvaluateModel("m")["formula"] == before
+    assert formula_score(y) == before
+    y[nnm.SplitByTime(len(y))[0]] += 50
+    assert formula_score(y)["mae"] > before["mae"] + 40
 
 
-def test_formula_is_empty_without_enough_candles_or_without_its_array():
-    ranges_by_hour(100)
+@pytest.mark.parametrize("count", [100, 230])
+def test_formula_is_empty_without_enough_candles(count):
+    # The longest mean needs 168 candles: with 230 the whole test part has it, but not the training part
+    ranges_by_hour(count)
     create(outputs=("DHL",))
-    nnm.TrainModel("m", 1, 256, 5)
-    assert nnm.EvaluateModel("m")["formula"] is None
+    assert formula_score(saved()[1][:, 0]) is None
+
+
+def test_formula_is_empty_without_its_array():
+    ranges_by_hour()
+    create(outputs=("DHL",))
     os.remove("NN/m/Formula_Data.npy")  # models created before it was saved
-    assert nnm.EvaluateModel("m")["formula"] is None
+    assert formula_score(saved()[1][:, 0]) is None
+
+
+def test_least_absolute_fit_ignores_rare_spikes_and_constant_columns():
+    x = np.column_stack([np.random.default_rng(0).uniform(0, 1, 300), np.full(300, 7.0)])
+    y = 2 + 3 * x[:, 0]
+    y[::5] += 50
+    assert nnm.FitLeastAbsolute(x, y)(np.array([[0.5, 7.0]])) == pytest.approx([3.5], abs=1e-3)
 
 
 def test_evaluation_needs_a_price_or_range_output():
