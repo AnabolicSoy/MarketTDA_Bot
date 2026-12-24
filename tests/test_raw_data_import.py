@@ -487,3 +487,71 @@ def test_written_rows_are_seen_by_other_programs(binance):
         assert other.execute("SELECT openTime FROM rawData_1d_s").fetchall() == [(DAY,)]
         dsh.DeleteLibrary_SQL("rawData_1d_s")
         assert other.execute("SELECT openTime FROM rawData_1d_s").fetchall() == []
+
+
+# ---- indicators of candles that were replaced
+
+PROCESSED = {f"{table}_{interval}_s": interval for interval in INTERVALS
+             for table in ("proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta", "operatorAnalysis")}
+NESTED = "nestedVertexComputation_1h_15min_s"  # one row for each 1h candle, from the 1h and the 15m ones
+
+
+@pytest.fixture
+def processed(binance):
+    """Three days of candles with one row in each processed table for each of them."""
+    def rows(table):
+        return dsh.GetDataArray_SQL(table, "COUNT(*)")[0][0]
+
+    def process():
+        for table, interval in {**PROCESSED, NESTED: "1h"}.items():
+            columns = len(dsh.dataBase.execute(f"PRAGMA table_info({table})").fetchall())
+            dsh.DeleteLibrary_SQL(table)
+            dsh.AddData2DArray_SQL(table, [(1,) * columns] * len(open_times(interval)))
+
+    dsh.ImportRawData(3, INTERVALS, True)
+    process()
+    yield rows
+    for table in [*PROCESSED, NESTED]:
+        dsh.DeleteLibrary_SQL(table)
+
+
+def test_import_of_other_candles_leaves_no_indicators_of_the_old_ones(binance, processed):
+    # One day later there are as many candles as before, so the number of rows does not show that the indicators are old
+    binance.now += DAY
+    dsh.ImportRawData(3, INTERVALS, True)
+    assert [len(open_times(i)) for i in INTERVALS] == [len(expected_times(i, 3)) for i in INTERVALS]
+    assert {table: processed(table) for table in [*PROCESSED, NESTED]} == dict.fromkeys([*PROCESSED, NESTED], 0)
+
+
+def test_import_of_one_interval_keeps_the_indicators_of_the_others(binance, processed):
+    before = {table: processed(table) for table in PROCESSED}
+    dsh.ImportRawData(3, ["15m"], True)
+    assert {table: processed(table) for table in PROCESSED} == {t: 0 if i == "15m" else before[t] for t, i in PROCESSED.items()}
+    assert processed(NESTED) == 0
+
+
+def test_import_of_futures_keeps_the_spot_indicators(binance, processed):
+    dsh.ImportRawData(3, INTERVALS, False)
+    assert all(processed(table) > 0 for table in [*PROCESSED, NESTED])
+
+
+def test_failed_write_keeps_the_indicators(binance, processed):
+    good = ["1", "1", "1", "1", "1", 1, "1", DAY]
+    with pytest.raises(sqlite3.Error):
+        dsh.StoreRawData({"1h": [good, good]}, True, replace=True)
+    assert all(processed(table) > 0 for table in [*PROCESSED, NESTED])
+
+
+def test_update_keeps_the_indicators(binance, processed):
+    # New candles change the number of rows, which every reader compares
+    binance.now += DAY
+    dsh.UpdateRawData(3, INTERVALS, True)
+    assert all(0 < processed(table) < len(open_times(interval)) for table, interval in PROCESSED.items())
+
+
+def test_candles_without_time_are_replaced_with_their_indicators(binance, processed):
+    dsh.cursor.execute("ALTER TABLE rawData_1h_s RENAME COLUMN openTime TO number")  # like the tables of old versions
+    dsh.dataBase.commit()
+    dsh.UpdateRawData(3, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 3)
+    assert processed("proc_Ord0_Data_1h_s") == 0 < processed("proc_Ord0_Data_15m_s")

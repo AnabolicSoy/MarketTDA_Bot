@@ -323,6 +323,23 @@ def StoredBounds(tableName): # first and last openTime, None if there are no can
     return dataBase.execute(f"SELECT MIN(openTime), MAX(openTime) FROM {tableName}").fetchone()
 
 
+# the readers only compare the number of rows, so the indicators of other candles would be taken as the ones of the new candles
+# the topology distances stay, each one has its own time
+
+def DeleteIndicators(time_interval, spot_true_futures_false): # inside the transaction that replaces the candles
+
+    if not spot_true_futures_false:  # the futures are not processed
+        return
+
+    tables = [ f"{x}_{time_interval}_s" for x in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis") ]
+
+    if time_interval in ('1h','15m'):
+        tables.append("nestedVertexComputation_1h_15min_s")
+
+    for table in tables:
+        dataBase.execute(f"DELETE FROM {table}")  # DeleteIndicators
+
+
 # all intervals are written in one transaction, or none
 # expectedBounds : StoredBounds of each interval when the download was planned
 # returns False, and writes nothing, if another program changed them since then
@@ -349,9 +366,11 @@ def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None, exp
             if not HasOpenTime(table):  # old rows have no time, they can not be merged
                 dataBase.execute(f"DROP TABLE {table}")
                 dataBase.execute(f"CREATE TABLE {table}({RAW_COLUMNS})")
+                DeleteIndicators(time_interval, spot_true_futures_false)
 
             elif replace:
                 dataBase.execute(f"DELETE FROM {table}")
+                DeleteIndicators(time_interval, spot_true_futures_false)
 
             dataBase.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)", rows)
 
