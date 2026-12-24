@@ -716,12 +716,11 @@ def test_cluster_input_is_all_zero_without_a_cluster():
 def test_cluster_input_of_candles_not_processed_says_to_process_them(table, rows):
     # Closing the program in the middle of the processing leaves the last tables empty
     fill()
-    models = cam.FitClusterSpaces("1h", 80)
     dsh.cursor.execute(f"DELETE FROM {table}_1h_s WHERE rowid NOT IN (SELECT rowid FROM {table}_1h_s ORDER BY rowid LIMIT {rows})")
     with pytest.raises(cam.DataNotReady, match="Clear and Process Raw Data"):
         cam.FitClusterSpaces("1h", 80)
     with pytest.raises(cam.DataNotReady, match="Clear and Process Raw Data"):
-        cam.ClusterInput("1h", models)
+        cam.ClusterInput("1h", {})
 
 
 def test_saved_clusters_give_the_same_input(tmp_path):
