@@ -44,6 +44,7 @@ class FakeBinance:
         self.sessions = []
         self.missing = set()
         self.fail_interval = None
+        self.settling = 0  # ms after the end of a candle, until then some of its trades are missing
         self.faults = {}  # by request number, 1 is the server time: what is returned or raised instead of the answer
 
     def get(self, url, params=None, **kwargs):
@@ -66,7 +67,8 @@ class FakeBinance:
         for t in range(first, end + 1, step):
             if (interval, t) in self.missing:
                 continue
-            rows.append([t, price, price, price, price, "10", t + step - 1, "0", 5, "4", "0", "0"])
+            volume = "10" if self.now >= t + step + self.settling else "9"
+            rows.append([t, price, price, price, price, volume, t + step - 1, "0", 5, "4", "0", "0"])
             if len(rows) == params["limit"]:
                 break
         return FakeResponse(rows)
@@ -213,6 +215,16 @@ def test_failed_write_keeps_old_table_without_open_time(binance):
     assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == [(1, 1, 1, 1, 1, 1, 1)]
 
 
+def test_last_candle_is_stored_with_all_its_trades(binance, monkeypatch):
+    # Binance can add trades to a candle for a moment after its end, and a stored candle is never asked for again
+    monkeypatch.setattr("time.sleep", lambda seconds: setattr(binance, "now", binance.now + round(seconds * 1000)))
+    binance.settling = 500
+    binance.now = NOW - 5 * MINUTE  # 10:15, the 10:00 candle has just ended
+    dsh.UpdateRawData(1, ["15m"], True)
+    *_, last = dsh.GetDataArray_SQL("rawData_15m_s", "openTime, volume")
+    assert last == (NOW - 20 * MINUTE, "10")
+
+
 def test_empty_download_is_an_error_and_keeps_data(binance):
     dsh.ImportRawData(5, ["1h"], True)
     binance.missing = {("1h", t) for t in expected_times("1h", 5) + [TODAY + 10 * STEP["1h"]]}
@@ -340,6 +352,15 @@ def test_window_answers_while_the_download_waits(binance, waits, monkeypatch):
     dsh.ImportRawData(50, ["1h"], True)
     assert max(waits) <= 1
     assert calls.count(("1h", 1000)) >= 20
+
+
+def test_window_answers_while_the_last_candle_is_not_final(binance, waits, monkeypatch):
+    calls = []
+    monkeypatch.setattr(dsh, "onPage", lambda interval, count: calls.append((interval, count)))
+    binance.now = NOW - 5 * MINUTE  # 10:15, the 10:00 candle has just ended
+    dsh.ImportRawData(1, ["15m"], True)
+    assert waits and max(waits) <= 1
+    assert calls[:-1] == [("15m", 0)] * len(waits)
 
 
 def test_without_network_the_first_request_fails_at_once(binance, waits):

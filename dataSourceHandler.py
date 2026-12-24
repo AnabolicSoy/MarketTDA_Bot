@@ -253,6 +253,13 @@ def SecondsToWait(error, wait): # wait : planned for this attempt. None if tryin
     return wait if status >= 500 else None
 
 
+def Wait(seconds, onWait): # onWait is called every second
+
+    for _ in range(seconds):
+        time.sleep(1)
+        onWait()
+
+
 def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries again after a passing failure, onWait is called every second meanwhile
 
     for plannedWait in RETRY_WAITS:
@@ -269,9 +276,7 @@ def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries 
 
             print(f"{error} , trying again in {wait} s")
 
-        for _ in range(wait):
-            time.sleep(1)
-            onWait()
+        Wait(wait, onWait)
 
     return GetBinance(path, params, spot_true_futures_false)  # GetBinancePatiently
 
@@ -385,9 +390,15 @@ def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None, exp
     return True  # StoreRawData
 
 
-def GetImportWindow(days, spot_true_futures_false): # server time, so a wrong local clock can not let an open candle in
+FINAL_AFTER = 5  # seconds from the end of a candle, before that Binance can still add trades to it
+
+
+def GetImportWindow(days, spot_true_futures_false, onWait): # server time, so a wrong local clock can not let an open candle in
 
     now = GetBinance('/time', None, spot_true_futures_false)['serverTime']
+
+    # a stored candle is never downloaded again, so the last one has to be final. The longer candles end together with a 15m one
+    Wait(FINAL_AFTER - now % INTERVAL_MS['15m'] // 1000, onWait)
 
     # Start at 00:00 UTC so that every interval begins at the same instant
     return (now//DAY_MS - days)*DAY_MS , now
@@ -395,7 +406,7 @@ def GetImportWindow(days, spot_true_futures_false): # server time, so a wrong lo
 
 def ImportRawData(days, time_intervals, spot_true_futures_false): # replaces the stored candles, only after every download succeeded
 
-    startTime, now = GetImportWindow(days, spot_true_futures_false)
+    startTime, now = GetImportWindow(days, spot_true_futures_false, lambda: onPage(time_intervals[0], 0))
 
     rowsByInterval = {}
 
@@ -409,7 +420,7 @@ def ImportRawData(days, time_intervals, spot_true_futures_false): # replaces the
 
 def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the candles missing before and after the stored ones
 
-    startTime, now = GetImportWindow(days, spot_true_futures_false)
+    startTime, now = GetImportWindow(days, spot_true_futures_false, lambda: onPage(time_intervals[0], 0))
 
     rowsByInterval = {}
     bounds = { x : StoredBounds(RawTableName(x, spot_true_futures_false)) for x in time_intervals }
