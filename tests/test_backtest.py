@@ -263,6 +263,13 @@ def test_too_few_candles_for_the_indicators_or_the_horizon_are_rejected(interval
         bt.buildSamples(candles(count), interval, horizon=horizon)
 
 
+def test_longest_horizon_leaves_one_sample():
+    longest = len(bt.buildSamples(candles(60), "1h").features)  # with a horizon of 1, and every candle more takes one
+    assert len(bt.buildSamples(candles(60), "1h", horizon=longest).features) == 1
+    with pytest.raises(ValueError, match="do not give a value"):
+        bt.buildSamples(candles(60), "1h", horizon=longest + 1)
+
+
 def test_horizon_below_one_candle_is_rejected():
     with pytest.raises(ValueError, match="horizon"):
         bt.buildSamples(candles(60), "1h", horizon=0)
