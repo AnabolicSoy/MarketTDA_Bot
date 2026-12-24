@@ -193,6 +193,19 @@ def test_a_signal_needs_skill_and_profit(change, reason):
     assert len(reasons) == (reason is not None) and all(reason in text for text in reasons)
 
 
+@pytest.mark.parametrize("key, values, expected", [
+    ("trades", [0, 30, 31], True),
+    ("trades", [29, 29, 500], False),
+    ("skillPValue", [0.001, 0.049, 0.9], True),
+    ("skillPValue", [0.001, 0.051, 0.06], False),
+    ("netReturn", [-0.9, 0.01, 0.02], True),
+    ("netReturn", [-0.02, -0.01, 9], False),
+])
+def test_the_seed_in_the_middle_decides_not_the_best_nor_the_mean(key, values, expected):
+    runs = [{"trades": 30, "skillPValue": 0.049, "netReturn": 0.01, key: value} for value in values]
+    assert fwd.verdict(runs)[0] is expected
+
+
 # ---- the command
 
 @pytest.fixture

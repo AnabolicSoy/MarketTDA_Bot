@@ -444,6 +444,19 @@ def test_signal_requires_profit_enough_trades_and_beating_both_baselines(change,
     assert bool(reasons) is not expected
 
 
+@pytest.mark.parametrize("key, values, expected", [
+    ("trades", [0, 30, 31], True),
+    ("trades", [29, 29, 500], False),
+    ("randomPValue", [0.001, 0.049, 0.9], True),
+    ("randomPValue", [0.001, 0.05, 0.06], False),
+    ("netReturn", [-0.9, 0.06, 0.07], True),
+    ("netReturn", [0.01, 0.05, 9], False),  # no more than buy and hold
+])
+def test_the_seed_in_the_middle_decides_not_the_best_nor_the_mean(key, values, expected):
+    runs = [{"trades": 30, "randomPValue": 0.049, "netReturn": 0.06, key: value} for value in values]
+    assert bt.verdict(runs, {"netReturn": 0.05})[0] is expected
+
+
 def test_report_shows_the_numbers_of_every_seed(capsys):
     settings = bt.Settings(**QUICK)
     result = bt.runBacktest(candles(620), settings)
