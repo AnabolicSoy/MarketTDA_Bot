@@ -9,3 +9,37 @@ and non intersecting path with the sub space projection, however none of that wa
 Attempts at creating procedural matrix operators that result from market indicators are also present however not fully finished.
 
 some unfinished code is a result of pure math conjecture and the ideas at the time may not be writen on the diagram files.
+
+## How to use
+
+Tested with Python 3.13. Run every command from the project folder.
+
+    pip install -r requirements.txt
+    python The_Market_Oracle.py
+
+"Update and Predict" does everything: it downloads the BTCUSDT candles that are missing, computes the indicators
+and shows the predictions. The data is public, so no account or key is needed. The program never sends orders.
+
+The other buttons do one step at a time:
+
+| Button | What it does |
+|---|---|
+| Add Raw Data | Downloads the missing candles, of one interval or of all |
+| Clear and Import Raw Data | Deletes the stored candles and downloads the chosen days again |
+| Clear and Process Raw Data | Computes all the indicators again |
+| Predict Next Candle | Predicts with the candles that are stored |
+
+A range is how far the highest price is above the lowest one. About 8 in 10 candles stay between the two limits
+that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `python NeuralNetModule.py` | Trains the models that are missing in `NN` and shows their errors |
+| `python clusterAnalysisModule.py --interval 1h --excel` | Describes the clusters of the indicators, also in a workbook |
+| `python backtestModule.py --interval 1h` | Shows whether trading on the predictions would have made money |
+| `python forwardTestModule.py` | Asks the same of candles that came after the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
+| `pip install -r requirements-dev.txt` and `python -m pytest` | Runs the tests |
+
+`DESIGN_RESULTS.md` says what came out of each idea in the two designs.
