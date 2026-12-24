@@ -115,6 +115,7 @@ def test_transitions_through_candles_without_cluster_are_skipped():
     assert counts.tolist() == [[0, 0], [0, 1]]
 
 
+@pytest.mark.filterwarnings("error")
 def test_cluster_never_left_has_unknown_probabilities():
     _, probabilities = cam.TransitionMatrix([0, 0, 1], 2)
     assert np.isnan(probabilities[1]).all()
@@ -369,7 +370,7 @@ def test_report_has_each_value_in_its_column(capsys):
                                   mean=[0.003, -0.004], error=[0.0007, 0.0009]),
         },
     }
-    cam.PrintReport("1h", 14, 17, {"S0": space})
+    cam.PrintReport("1h", 14, 17, {"S0": space, "S1": {**space, "labels": np.array([1, 0] * 10)}})
     report = [re.split(r"\s{2,}", line.strip()) for line in capsys.readouterr().out.splitlines()]
     start = report.index(["cluster", "candles", "up or down", "rises", "average", "margin", "direction"])
     assert report[start + 1:start + 6] == [
@@ -379,7 +380,10 @@ def test_report_has_each_value_in_its_column(capsys):
         ["from 0", "90% -> 80%", "10% -> 20%"],
         ["from 1", "30% -> 40%", "70% -> 60%"],
     ]
-    assert report[-1] == ["S0: cluster 1, next one: 1 70%, 0 30%, usual size of the change: 2.200%"]
+    assert report[-2:] == [
+        ["S0: cluster 1, next one: 1 70%, 0 30%, usual size of the change: 2.200%"],
+        ["S1: cluster 0, next one: 0 90%, 1 10%, usual size of the change: 1.100%"],
+    ]
 
 
 def test_report_confirms_a_planted_direction(capsys):
@@ -419,7 +423,9 @@ def test_report_says_when_the_last_candle_has_no_cluster(capsys):
     dsh.cursor.execute("UPDATE proc_Ord1_Data_1h_s SET EDP = NULL WHERE rowid = "
                        "(SELECT MAX(rowid) FROM proc_Ord1_Data_1h_s)")
     cam.main(["--interval", "1h"])
-    assert "S1: without a cluster" in capsys.readouterr().out
+    report = capsys.readouterr().out
+    assert "S1: without a cluster" in report
+    assert "S1: cluster" not in report
 
 
 # ---- Correlation matrix and standard deviation of each cluster
@@ -453,6 +459,25 @@ def test_correlation_skips_invalid_candles_and_does_not_know_constant_indicators
     for matrix in (correlation, margin):
         assert np.isfinite(matrix[0, 0])
         assert np.isnan(matrix[[0, 1, 1], [1, 0, 1]]).all()
+
+
+def test_correlation_does_not_depend_on_the_units():
+    values = np.random.default_rng(0).normal(size=(100, 2))
+    expected = cam.NextCandleCorrelation(values, np.ones(100, bool), 20)
+    for result, same in zip(cam.NextCandleCorrelation(values * [1e-6, 1e6], np.ones(100, bool), 20), expected):
+        np.testing.assert_allclose(result, same)
+
+
+@pytest.mark.parametrize("weeks, quantile", [(2, 12.706), (4, 3.182)])  # of Student's t, one degree less than the weeks
+def test_margin_comes_from_how_much_the_weeks_differ(weeks, quantile):
+    values = np.random.default_rng(0).normal(size=(10 * weeks - 3, 2))  # the last week is not complete
+    correlation, margin, pairs = cam.NextCandleCorrelation(values, np.ones(len(values), bool), 10)
+    x, y = values[:-1, 0], values[1:, 1]
+    x, y = (x - x.mean()) / x.std(), (y - y.mean()) / y.std()
+    # What each pair adds to the correlation, also through the two deviations
+    adds = x * y - correlation[0, 1] * (x ** 2 + y ** 2) / 2
+    byWeek = [adds[start:start + 10].sum() for start in range(0, pairs, 10)]
+    assert margin[0, 1] == pytest.approx(quantile * np.std(byWeek, ddof=1) * np.sqrt(weeks) / pairs, rel=1e-3)
 
 
 @pytest.mark.parametrize("kind", ["independent", "slow", "agitated"])
@@ -567,6 +592,8 @@ def test_workbook_has_the_deviations_and_one_correlation_sheet_per_cluster(capsy
     spaces["Price"] = cam.AnalysePriceClusters("1h", 420, testStart=509)
     names, groups = cam.AnalyseIndicators("1h", 420, 509, spaces)
     assert book.sheetnames == ["STD", *groups]
+    assert book["STD"]["A3"].value.endswith("Price 0 has the largest falls and Price 4 the largest rises")
+    assert "training percentiles 1 and 99" in book["STD"]["A4"].value
     for title, period in (("Training", "training"), ("Test", "test")):
         rows, columns, values = block(book["STD"], title)
         assert (rows, columns) == (names, list(groups))
