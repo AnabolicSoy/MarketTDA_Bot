@@ -154,7 +154,12 @@ def ProcessNestedVertex():
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
 
 
-def ProcessTopology(ShowProgress):
+def StoredTopology(): # rows of each period , by the start of the day or week
+
+    return { period : { row[0] : row for row in dsh.GetDataArray_SQL_AllCols(f"persistenceDistance_{period}") } for period in tpm.PERIODS }
+
+
+def ProcessTopology(ShowProgress,known): # known : StoredTopology , these rows are not computed again
 
     for period,(interval,candleMs,periodMs) in tpm.PERIODS.items():
 
@@ -162,7 +167,7 @@ def ProcessTopology(ShowProgress):
         indicators = dsh.GetDataArray_SQL(f"proc_Ord0_Data_{interval}_s","DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC")
 
         rows = tpm.computePeriodDistances(OpenTimes(interval),indicators,candleMs,periodMs,
-                                          lambda done,total: ShowProgress(interval,f"topology {done} of {total}"))
+                                          lambda done,total: ShowProgress(interval,f"topology {done} of {total}"),known.get(period,{}))
 
         dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
 
@@ -172,7 +177,7 @@ def ProcessTopology(ShowProgress):
         dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),len(rows))
 
 
-def ProcessAllData():
+def ProcessAllData(keepTopology = False): # keepTopology : only compute the distances of the days and weeks that have none
 
     print("ProcessAllData --- Start")
 
@@ -183,6 +188,8 @@ def ProcessAllData():
             lb_processedCount[INTERVALS.index(interval)].configure(text = f" Processing : {step} ")
 
             KeepAlive()
+
+        known = StoredTopology() if keepTopology else {}
 
         ClearProcessedData()
 
@@ -196,7 +203,7 @@ def ProcessAllData():
 
         KeepAlive()
 
-        ProcessTopology(ShowProgress)
+        ProcessTopology(ShowProgress,known)
 
     print("ProcessAllData --- End") # Process All Data
 
@@ -299,7 +306,7 @@ def UpdateAndPredict(): # the last closed candles of every interval , their proc
 
     RunImport(dsh.UpdateRawData, INTERVALS)
 
-    ProcessAllData()
+    ProcessAllData(keepTopology = True)
 
     PredictCandle()
 

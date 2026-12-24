@@ -93,8 +93,10 @@ def computeCloudDistances(previous,current):
 # returns rows of [periodStart,periodEnd, B_H0,W1_H0,W2_H0, B_H1,W1_H1,W2_H1]
 # a period with missing candles or invalid values has no diagram, so the rows that need it are left out
 # onPeriod   : called with ( rows done , total ) after each one , an exception there stops the rest
+# known      : rows from before , by periodStart , that are not computed again. The candles of a past period never change
+#              after a change in this module or in the indicators , run "Clear and Process Raw Data" once
 
-def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = None):
+def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = None,known = {}):
 
     indicators = np.asarray(indicators,dtype = float)
 
@@ -110,14 +112,18 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = Non
 
     with ThreadPoolExecutor(THREADS) as pool:
 
-        distances = [ pool.submit( computeCloudDistances , clouds[start - periodMs] , clouds[start] ) for start in starts ]
+        distances = { start : pool.submit( computeCloudDistances , clouds[start - periodMs] , clouds[start] ) for start in starts if start not in known }
 
         output = []
 
         try:
-            for start,row in zip(starts,distances):
+            for start in starts:
 
-                output.append( [ start , start + periodMs ] + row.result() )
+                if start in known:
+                    output.append( known[start] )
+                    continue
+
+                output.append( [ start , start + periodMs ] + distances[start].result() )
 
                 if onPeriod is not None:
                     onPeriod( len(output) , len(starts) )

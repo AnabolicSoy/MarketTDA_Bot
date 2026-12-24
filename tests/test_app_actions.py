@@ -476,6 +476,32 @@ def test_update_and_predict_starts_from_the_new_candles(oracle, project_models, 
     assert re.fullmatch(RANGE_TEXT, candle_range)
 
 
+def test_update_and_predict_only_computes_the_topology_of_the_new_days(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    candles, computed, compute = make_candles(5 * 96, HOUR // 4, 3), [], oracle.tpm.computeCloudDistances
+    monkeypatch.setattr(oracle.tpm, "computeCloudDistances", lambda *clouds: computed.append(clouds) or compute(*clouds))
+
+    def update_to(days):
+        def download(*_):
+            oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+            oracle.dsh.AddData2DArray_SQL("rawData_15m_s", candles[:days * 96])
+
+        computed.clear()
+        press_update_and_predict(oracle, monkeypatch, download)
+        return oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d")
+
+    # the first day has no distances and the second one has no day before it to be compared with
+    assert (len(update_to(4)), len(computed)) == (2, 2)
+    rows = update_to(5)
+    assert (len(rows), len(computed)) == (3, 1)
+    assert oracle.dsh.GetDataArray_SQL("meta_PDD_1d", "dataCount") == [(3,)]
+
+    computed.clear()
+    oracle.ProcessAllData()  # "Clear and Process Raw Data" computes all of them again
+    assert len(computed) == 3
+    assert oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d") == rows
+
+
 def test_update_and_predict_without_internet_shows_no_old_prediction(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
