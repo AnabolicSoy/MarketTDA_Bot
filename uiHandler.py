@@ -146,7 +146,8 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     options1 = ["all","1d","1h","15m"]
 
-    dropdown_TimeInterval = ctk.CTkComboBox(root, values = options1 , width = 160 ,height = 32)
+    dropdown_TimeInterval = ctk.CTkComboBox(root, values = options1 , width = 160 ,height = 32 , state = "readonly")   # there are no other intervals to write
+    dropdown_TimeInterval.set(options1[0])   # otherwise it starts empty
     dropdown_TimeInterval.place(relx = 0.05,rely = 0.25)
     
 

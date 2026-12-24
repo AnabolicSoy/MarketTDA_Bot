@@ -22,9 +22,14 @@ import matplotlib.pyplot as plt
 
 INTERVALS = ['1d','1h','15m']  # same order as the label arrays in uiHandler
 
-def SelectedDays():
+def SelectedDays(): # chosen from the list or written
 
-    return int(str(dropdown_Amount.get()).rstrip(" days"))
+    days = str(dropdown_Amount.get()).strip(" days")
+
+    if not days.isdecimal() or int(days) == 0:
+        raise ValueError("write the number of days, such as 200 days")
+
+    return int(days)
 
 
 @contextmanager

@@ -44,6 +44,21 @@ def test_add_data_updates_selected_intervals(oracle, monkeypatch, interval, expe
     assert calls == [(50, expected, True)]
 
 
+@pytest.mark.parametrize("amount, days", [("50 days", 50), ("1000 days", 1000), ("200", 200), (" 7 days", 7), ("1 day", 1)])
+def test_days_can_be_chosen_or_typed(oracle, monkeypatch, amount, days):
+    calls = record_calls(monkeypatch, oracle, "UpdateRawData", amount)
+    oracle.AddData()
+    assert calls == [(days, ["1d", "1h", "15m"], True)]
+
+
+@pytest.mark.parametrize("amount", ["", "abc", "0", "-5 days", "1.5 days"])
+def test_typed_text_that_is_not_a_number_of_days_is_explained(oracle, monkeypatch, amount):
+    calls = record_calls(monkeypatch, oracle, "ImportRawData", amount)
+    with pytest.raises(ValueError, match="number of days"):
+        oracle.ImportAllData()
+    assert calls == []
+
+
 def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
     calls = record_calls(monkeypatch, oracle, "ImportRawData", "1000 days")
     oracle.ImportAllData()
@@ -258,6 +273,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert [texts(program["lb_prediction"][interval]) for interval in ("1h", "15m", "1d")] == [
         NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
     assert program["dropdown_TimeInterval"].get() == "all"
+    assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
 
     buttons = {widget.cget("text").strip(): widget for widget in program["rootUI"].winfo_children()
