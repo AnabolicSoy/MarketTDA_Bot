@@ -36,9 +36,9 @@ def fill_processed(rows):
 
 
 def create(name="m", neurons=(4,), interval="1h", types=("P0",), history=0, outputs=("DP",),
-           optimizer="adam", rate="0.01"):
-    return nnm.CreateNewModel(name, list(neurons), "relu", interval, list(types), history,
-                              list(outputs), optimizer, "mse", rate)
+           activation="relu", optimizer="adam", loss="mse", rate="0.01"):
+    return nnm.CreateNewModel(name, list(neurons), activation, interval, list(types), history,
+                              list(outputs), optimizer, loss, rate)
 
 
 def saved(name="m"):
@@ -124,7 +124,8 @@ def test_new_model_loads_without_warnings():
         nnm.keras.models.load_model("NN/m/modelData.keras")
 
 
-@pytest.mark.parametrize("options", [{"optimizer": "nope"}, {"types": ("XX",)}, {"outputs": ("XX",)}])
+@pytest.mark.parametrize("options", [{"optimizer": "nope"}, {"types": ("XX",)}, {"outputs": ("XX",)},
+                                     {"activation": "nope"}, {"loss": "nope"}, {"rate": "nope"}])
 def test_invalid_settings_leave_no_model_folder(options):
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     with pytest.raises(ValueError):

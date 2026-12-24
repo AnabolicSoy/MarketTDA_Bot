@@ -271,6 +271,25 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
 
     FormulaStructure = LoadInputTable(modelTimeInerval,formulaDataTypes)[sampleIndex] if 'DHL' in outputIndex_Array else None
 
+    ##--------------------------------------- Create Model -------------------------------------------------##
+
+    layers_ = [ keras.Input( shape = (InputStructure.shape[1],) ) ]
+
+    for x in neuronStructure_Array:
+        layers_.append( layers.Dense( int(x) , activation = actFunc ) )
+
+    layers_.append( layers.Dense( len(outputIndex_Array) , activation = 'linear' ) )   ## linear, outputs can be negative
+
+    model = keras.Sequential(layers_)
+
+    keras.losses.get(loss_)     ## stops here with a wrong name , compile only looks at it when the training starts
+    model.compile(optimizer = optimizers.Adam(learning_rate= float(learningRate)), loss = loss_)
+    model.optimizer.build(model.trainable_variables)   ## saved with the model, otherwise Keras warns on load
+
+    ##--------------------------------------- Save Model ---------------------------------------------------##
+
+    ## the folder comes after everything that a wrong setting stops
+
     modelFolderPath = fileAdress + str(name)
 
     os.mkdir( modelFolderPath )
@@ -306,20 +325,6 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if clusterSpaces is not None:
         cam.SaveClusterSpaces( modelFolderPath + "/clusters.npz" , clusterSpaces )
     
-    ##--------------------------------------- Create Model -------------------------------------------------##
-
-    layers_ = [ keras.Input( shape = (InputStructure.shape[1],) ) ]
-
-    for x in neuronStructure_Array:
-        layers_.append( layers.Dense( int(x) , activation = actFunc ) )
-
-    layers_.append( layers.Dense( len(outputIndex_Array) , activation = 'linear' ) )   ## linear, outputs can be negative
-
-    model = keras.Sequential(layers_)
-
-    model.compile(optimizer = optimizers.Adam(learning_rate= float(learningRate)), loss = loss_)
-    model.optimizer.build(model.trainable_variables)   ## saved with the model, otherwise Keras warns on load
- 
     model.save( modelFolderPath + "/modelData.keras" )
 
 
