@@ -1,5 +1,4 @@
 import os
-import re
 
 import numpy as np
 import pytest
@@ -38,6 +37,7 @@ def market(days):
     quarters = candles(days * 96, 6, start=MONDAY, step=HOUR_MS // 4)
     return hours, {"15m": quarters, "1h": hours}
 
+
 compiled = {}
 
 
@@ -64,7 +64,6 @@ class UntrainedNetworks:
 
     def fitPredict(self, trainX, trainY, testX):
         return np.random.default_rng(0).normal(0, 0.005, (self.seeds, len(testX)))
-
 
 
 # ---- samples
@@ -247,6 +246,12 @@ def test_inputs_that_can_not_be_built_are_rejected(inputs, message):
         bt.buildSamples(candles(60), "1h", inputs)
 
 
+@pytest.mark.parametrize("interval, count, horizon", [("1d", 150, 1), ("1h", 3, 1), ("1h", 60, 60)])
+def test_too_few_candles_for_the_indicators_or_the_horizon_are_rejected(interval, count, horizon):
+    with pytest.raises(ValueError, match="do not give a value"):
+        bt.buildSamples(candles(count), interval, horizon=horizon)
+
+
 def test_horizon_below_one_candle_is_rejected():
     with pytest.raises(ValueError, match="horizon"):
         bt.buildSamples(candles(60), "1h", horizon=0)
@@ -272,15 +277,38 @@ def test_command_line_accepts_inputs_and_horizon(monkeypatch, capsys):
         tables.append(table)
         return periodRows[table.split("_")[1]]
 
+    results, save = [], bt.saveChart
+    monkeypatch.setattr(bt, "saveChart", lambda result, *others: results.append(result) or save(result, *others))
     monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", load)
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
     bt.main(["--inputs", "P0,S,W1", "--horizon", "4", "--seeds", "1"])
     out = capsys.readouterr().out
     assert sorted(set(tables)) == ["rawData_15m_s", "rawData_1h_s"]
     assert "inputs P0+S+W1, horizon 4" in out
-    traded = int(re.search(r"(\d+) candles\nBuys", out).group(1))
-    assert f"within +-{2 / np.sqrt(traded / 4):.3f}" in out  # overlapping targets are not independent
+    run, = results[0]["runs"]
+    targets = bt.buildSamples(periodRows["1h"], "1h", ("P0", "S", "W1"), periodRows, 4).targets[-len(run["predictions"]):]
+    assert f"within +-{bt.correlationNoise(run['predictions'], targets, 4):.3f} it is just noise" in out
     assert os.path.getsize("Img/backtest_1h_P0-S-W1_h4.png") > 1000
-    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+
+
+@pytest.mark.parametrize("horizon, volatile", [(1, 0), (1, 0.7), (6, 0), (6, 0.7)])
+def test_unrelated_predictions_seldom_leave_the_noise_margin(horizon, volatile):
+    # Volatile hours make both the predictions and the returns larger, and returns over several candles overlap.
+    # Slow predictions, as with a horizon. The usual 2 / sqrt(n) is left up to half of the time.
+    rng = np.random.default_rng(0)
+    count, outside = 1000, []
+    for _ in range(300):
+        volatility = np.exp(volatile * rng.normal(size=count))
+        moves = volatility * rng.normal(size=count)
+        returns = np.convolve(moves, np.ones(horizon), "valid")  # of the candles i to i + horizon - 1
+        predicted = (volatility * np.convolve(rng.normal(size=count + 9), np.ones(10), "valid"))[:len(returns)]
+        outside.append(abs(np.corrcoef(predicted, returns)[0, 1]) > bt.correlationNoise(predicted, returns, horizon))
+    assert 0.02 < np.mean(outside) < 0.08
+
+
+def test_noise_margin_is_the_usual_one_when_every_candle_is_alike():
+    predicted, returns = np.random.default_rng(0).normal(size=(2, 20000))
+    assert bt.correlationNoise(predicted, returns, 1) == pytest.approx(2 / np.sqrt(20000), rel=0.03)
 
 
 # ---- trading rule and costs
@@ -348,6 +376,15 @@ def test_random_entries_with_nothing_to_move(positions):
     np.testing.assert_array_equal(bt.randomPositions(positions, np.random.default_rng(0)), positions)
 
 
+def test_luck_is_the_share_of_random_strategies_that_do_at_least_as_well():
+    finals = [0.9, 1.0, 1.1, 1.2]  # the second one is a tie
+    curves = iter(np.linspace(1, final, 3) for final in finals)
+    result = bt.compareWithRandom(np.array([1.0, 1.5, 1.0]), lambda: next(curves), 4)
+    assert result["randomPValue"] == (1 + 3) / (1 + 4)  # the strategy itself counts as one more
+    assert result["randomReturn"] == pytest.approx(0.05)
+    np.testing.assert_allclose(result["randomBand"][:, -1], np.percentile(finals, [5, 95]))
+
+
 # ---- whole backtest
 
 QUICK = dict(seeds=2, maxEpochs=2, randomRuns=20)
@@ -379,6 +416,20 @@ def test_median_sharpe_ignores_seeds_without_trades():
     assert np.isnan(bt.medians(runs[1:2])["sharpe"])
 
 
+def test_a_network_that_always_says_the_same_does_not_hide_the_margin_of_the_others(monkeypatch, capsys):
+    class OneIsSilent(UntrainedNetworks):
+        def fitPredict(self, *data):
+            predictions = np.array(super().fitPredict(*data))
+            predictions[0] = 0
+            return predictions
+
+    monkeypatch.setattr(bt, "SeedNetworks", OneIsSilent)
+    settings = bt.Settings(**QUICK)
+    result = bt.runBacktest(candles(620), settings)
+    bt.printReport(result, settings)
+    assert f"within +-{result['runs'][1]['noise']:.3f} it is just noise" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("change, expected", [
     ({}, True),
     ({"netReturn": -0.01}, False),
@@ -391,6 +442,25 @@ def test_signal_requires_profit_enough_trades_and_beating_both_baselines(change,
     hasSignal, reasons = bt.verdict([run] * 3, {"netReturn": 0.05})
     assert hasSignal is expected
     assert bool(reasons) is not expected
+
+
+def test_report_shows_the_numbers_of_every_seed(capsys):
+    settings = bt.Settings(**QUICK)
+    result = bt.runBacktest(candles(620), settings)
+    capsys.readouterr()
+    bt.printReport(result, settings)
+    out = capsys.readouterr().out
+    rows = {line[:14].strip(): line[14:].split() for line in out.splitlines()}
+    runs, block = result["runs"], result["block"]
+    for name, row in {"Seed 0": runs[0], "Seed 1": runs[1], "Median": bt.medians(runs), "Buy and hold": result["buyAndHold"]}.items():
+        expected = [f"{row['netReturn']:+.2%}", f"{row['maxDrawdown']:.2%}", f"{row['trades']:.0f}", f"{row['sharpe']:.2f}"]
+        if name != "Buy and hold":
+            expected += [f"{row['randomReturn']:+.2%}", f"{row['randomPValue']:.1%}", f"{row['correlation']:+.3f}"]
+        assert rows[name] == expected
+    assert f"8 windows: train on {4 * block} candles, trade the next {block}" in out
+    first, last = (str(result["dates"][i])[:10] for i in (0, -1))
+    assert f"{first} to {last}, {8 * block} candles" in out
+    assert "is above 0.200%" in out  # both fees
 
 
 @pytest.mark.parametrize("momentum, expected", [(-0.8, True), (0.0, False)])
@@ -503,6 +573,7 @@ def test_command_line_downloads_the_funding_for_the_f_input(monkeypatch, capsys)
 
     monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: rows)
     monkeypatch.setattr(bt, "fetchFundingRates", fetch)
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
     bt.main(["--inputs", "P0,S,F", "--seeds", "1"])
     out = capsys.readouterr().out
     # from a week before the first candle, for its weekly mean, to the close of the newest one
@@ -550,4 +621,3 @@ def test_finds_a_planted_funding_effect_only_when_the_funding_is_aligned_with_th
     assert aligned["correlation"] > 0.2  # 0.45 would be a perfect forecast of the planted part
     assert aligned["netReturn"] > 0
     assert abs(misaligned["correlation"]) < 0.12  # the candles alone say nothing about it
-    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)

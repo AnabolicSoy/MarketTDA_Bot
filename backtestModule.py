@@ -389,6 +389,17 @@ def compareWithRandom(equity, randomEquity, randomRuns):
     }
 
 
+def correlationNoise(predicted, targets, horizon):
+    """Twice the standard error of the correlation of unrelated series: 2 / sqrt(n), corrected for two things.
+
+    Volatile hours make both the predictions and the returns larger, and targets over several candles overlap.
+    """
+    products = ((predicted - predicted.mean()) / predicted.std()) * ((targets - targets.mean()) / targets.std())
+    own = (products ** 2).sum()
+    overlap = 2 * sum((products[lag:] * products[:-lag]).sum() for lag in range(1, horizon))
+    return 2 * np.sqrt(max(own + overlap, own)) / len(products)
+
+
 ## Backtest -----------------------------------------------------------------------------------
 
 def runWindows(rows, samples, windows, settings, networks):
@@ -413,6 +424,7 @@ def runWindows(rows, samples, windows, settings, networks):
             "predictions": predicted,
             "positions": positions,
             "correlation": np.corrcoef(predicted, targets)[0, 1],
+            "noise": correlationNoise(predicted, targets, settings.horizon),
         })
 
     lastClose = len(rows) - settings.horizon  # the newest candle that a position is held on
@@ -491,7 +503,7 @@ def printReport(result, settings):
     printRow("Median", medians(runs))
     printRow("Buy and hold", buyAndHold)
 
-    noise = 2 / np.sqrt(candles / settings.horizon)  # overlapping targets are not independent
+    noise = np.nanmedian([run["noise"] for run in runs])  # a network that always says the same has none
     print(f"\nCorrelation is between predicted and real returns; within +-{noise:.3f} it is just noise")
     hasSignal, reasons = verdict(runs, buyAndHold)
     print("Verdict: signal worth pursuing" if hasSignal else "Verdict: no usable signal, " + "; ".join(reasons))

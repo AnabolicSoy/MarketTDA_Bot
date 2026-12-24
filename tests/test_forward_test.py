@@ -112,6 +112,13 @@ def test_the_portfolio_splits_the_capital_between_the_pairs(plan):
     assert result["buyAndHold"]["netReturn"] == pytest.approx((1.1 * 1.2 + 1.5 * 0.9) * kept / 2 - 1)
 
 
+def test_the_sharpe_of_the_portfolio_is_the_yearly_one(plan):
+    rng = np.random.default_rng(0)
+    result = fwd.portfolio([pair(rng.normal(0, 0.01, 300), rng.random(300) < 0.3) for _ in range(2)])["runs"][0]
+    changes = np.diff(result["equity"]) / result["equity"][:-1]
+    assert result["sharpe"] == pytest.approx(changes.mean() / changes.std(ddof=1) * np.sqrt(365 * 24))
+
+
 def test_random_entries_of_the_portfolio_are_simultaneous_like_its_real_trades(plan):
     # The same pair twice is no diversification: drawn apart, its random entries would look safer than they are
     rng = np.random.default_rng(0)
@@ -197,7 +204,8 @@ def test_before_the_end_there_are_numbers_but_no_verdict(market, capsys):
     market["now"] = 1000 * HOUR_MS + 1234  # candle 1000 is still open
     fwd.main()
     out = capsys.readouterr().out
-    assert {(interval, spot, last) for _, interval, spot, _, last in market["asked"]} == {("1h", True, 999 * HOUR_MS + 1234)}
+    # from the training of the first window, and some more, to the last closed candle
+    assert {asked[1:] for asked in market["asked"]} == {("1h", True, (700 - 600 - fwd.SPARE_CANDLES) * HOUR_MS, 999 * HOUR_MS + 1234)}
     assert "300 of 800 candles" in out
     assert "Luck does as well" in out
     assert "Provisional" in out and "Verdict" not in out
@@ -213,6 +221,19 @@ def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(marke
     assert "800 of 800 candles" in out
     assert out.count("Verdict") == 1 and "Verdict: signal worth pursuing" in out
     assert os.path.getsize("Img/forward_test.png") > 1000
+
+
+def test_the_report_shows_the_numbers_of_each_pair_and_of_all_together(market, monkeypatch, capsys):
+    market["now"] = 1650 * HOUR_MS
+    shown, report = [], fwd.printReport
+    monkeypatch.setattr(fwd, "printReport", lambda *given, **options: shown.append(given) or report(*given, **options))
+    fwd.main()
+    rows = {line[:16].strip(): line[16:].split() for line in capsys.readouterr().out.splitlines()}
+    (results, judged), = shown
+    for name, result in {**results, "Together": judged}.items():
+        row = bt.medians(result["runs"])
+        assert rows[name] == [f"{row['netReturn']:+.2%}", f"{row['maxDrawdown']:.2%}", f"{row['trades']:.0f}", f"{row['sharpe']:.2f}",
+                              f"{row['randomPValue']:.1%}", f"{row['correlation']:+.3f}", f"{result['buyAndHold']['netReturn']:+.2%}"]
 
 
 def test_a_pair_that_stopped_trading_is_not_ignored(market):
