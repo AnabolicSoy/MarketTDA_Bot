@@ -5,7 +5,7 @@ import pytest
 
 import backtestModule as bt
 import forwardTestModule as fwd
-from test_backtest import candles, closes
+from test_backtest import candles, closes, networks_compiled_once  # the last one is a fixture that runs by itself
 
 HOUR_MS = 3_600_000
 

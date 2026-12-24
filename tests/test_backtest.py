@@ -38,6 +38,34 @@ def market(days):
     quarters = candles(days * 96, 6, start=MONDAY, step=HOUR_MS // 4)
     return hours, {"15m": quarters, "1h": hours}
 
+compiled = {}
+
+
+@pytest.fixture(autouse=True)
+def networks_compiled_once(monkeypatch):
+    """Compiling takes longer than training. Every fit starts from scratch, as one of the tests checks, so they can be shared."""
+    create = bt.SeedNetworks
+
+    def share(inputSize, settings):
+        key = inputSize, settings.seeds
+        if key not in compiled:
+            compiled[key] = create(inputSize, settings)
+        compiled[key].settings = settings
+        return compiled[key]
+
+    monkeypatch.setattr(bt, "SeedNetworks", share)
+
+
+class UntrainedNetworks:
+    """In place of bt.SeedNetworks where only the command around them is tested."""
+
+    def __init__(self, inputSize, settings):
+        self.seeds = settings.seeds
+
+    def fitPredict(self, trainX, trainY, testX):
+        return np.random.default_rng(0).normal(0, 0.005, (self.seeds, len(testX)))
+
+
 
 # ---- samples
 
@@ -163,7 +191,7 @@ def test_missing_values_count_as_the_training_average(networks, pattern):
 
 def test_each_seed_stops_early_and_keeps_its_best_weights(networks, monkeypatch):
     rng = np.random.default_rng(0)
-    x, y = rng.normal(size=(300, 3)), rng.normal(size=300)  # noise: training longer only overfits
+    x, y = rng.normal(size=(1000, 3)), rng.normal(size=1000)  # noise: training longer only overfits
     original, calls = networks._losses, []
 
     def recordLosses(*data):
@@ -252,6 +280,7 @@ def test_command_line_accepts_inputs_and_horizon(monkeypatch, capsys):
     traded = int(re.search(r"(\d+) candles\nBuys", out).group(1))
     assert f"within +-{2 / np.sqrt(traded / 4):.3f}" in out  # overlapping targets are not independent
     assert os.path.getsize("Img/backtest_1h_P0-S-W1_h4.png") > 1000
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
 
 
 # ---- trading rule and costs
@@ -521,3 +550,4 @@ def test_finds_a_planted_funding_effect_only_when_the_funding_is_aligned_with_th
     assert aligned["correlation"] > 0.2  # 0.45 would be a perfect forecast of the planted part
     assert aligned["netReturn"] > 0
     assert abs(misaligned["correlation"]) < 0.12  # the candles alone say nothing about it
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
