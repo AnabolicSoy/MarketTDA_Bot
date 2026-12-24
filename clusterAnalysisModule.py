@@ -163,18 +163,19 @@ def ClusterStatistics(labels, priceDelta, clusterCount, trainLength, minSize, te
 
 def FitClusterSpaces(interval, trainLength): # trainLength : how many of the first candles are in the training period
 
+    CheckData(interval)
+
     return {name: FitClusters(dsh.GetDataArray_SQL_AllCols(table + interval + '_s')[:trainLength])
             for name, table in SPACES.items()} # Fit Cluster Spaces
 
 
 def AnalyseClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testStart=None): # natural clusters, see ClusterStatistics
 
-    CheckData(interval)
-
+    models = FitClusterSpaces(interval, trainLength)
     priceDelta = dpm.InterUnitPriceDelta_01(dsh.GetDataArray_SQL_AllCols('rawData_' + interval + '_s'))
     result = {}
 
-    for name, model in FitClusterSpaces(interval, trainLength).items():
+    for name, model in models.items():
 
         labels = AssignClusters(model, dsh.GetDataArray_SQL_AllCols(SPACES[name] + interval + '_s'))
         result[name] = {
@@ -203,6 +204,8 @@ def AnalysePriceClusters(interval, trainLength, minSize=MIN_CLUSTER_SIZE, testSt
 
 
 def ClusterInput(interval, models): # one row per candle : a 1 in the current cluster of each space, all 0 if it has none
+
+    CheckData(interval)
 
     columns = []
 
