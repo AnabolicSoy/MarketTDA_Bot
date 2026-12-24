@@ -83,6 +83,11 @@ def test_buttons_are_disabled_during_an_import(oracle, monkeypatch):
     assert button_states(oracle) == ["normal", "normal"]
 
 
+def test_window_closes_as_usual_after_a_job(oracle, monkeypatch):
+    run_import(oracle, monkeypatch, lambda: None)
+    assert oracle.rootUI.on_close == oracle.rootUI.destroy
+
+
 def test_failed_import_leaves_the_window_usable(oracle, monkeypatch):
     def download():
         oracle.dsh.onPage("1h", 1000)
@@ -164,6 +169,7 @@ def test_closing_during_the_topology_does_not_keep_the_old_distances(oracle, mon
     store_three_days(oracle)
     oracle.ProcessAllData()
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d")) == 1
+    assert oracle.dsh.GetDataArray_SQL("meta_PDD_1d", "dataCount") == [(1,)]
 
     def close_at_the_topology():
         if "topology" in oracle.lb_processedCount[2].text:
@@ -512,7 +518,8 @@ def test_processing_pairs_1h_and_15m_candles_by_time(oracle):
     assert empty[1:] == [False] * 55 + [True] * 3
 
 
-def test_process_all_data_fills_every_table(oracle):
+def test_process_all_data_fills_every_table_and_replaces_what_was_there(oracle):
+    oracle.ProcessAllData()
     oracle.ProcessAllData()
     for interval, count in (("1d", 60), ("1h", 60), ("15m", 240)):
         for table in ("proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta", "operatorAnalysis"):
