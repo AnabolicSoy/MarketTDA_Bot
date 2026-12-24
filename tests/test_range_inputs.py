@@ -1,6 +1,7 @@
 """Model inputs that describe the recent range ('V', and 'Q' from the 15m candles) and the time of the predicted candle ('T')."""
 from datetime import datetime, timezone
 
+import keras
 import numpy as np
 import pytest
 
@@ -122,7 +123,7 @@ def test_trained_model_predicts_the_range_of_the_next_hour():
     hours = np.arange(24 * 40 + 9)                  # the last candle opens at 08:00, the predicted one at 09:00
     by_hour = 101 + np.random.default_rng(2).permutation(24) / 10
     fill_candles(by_hour[hours % 24])
-    nnm.keras.utils.set_random_seed(0)
+    keras.utils.set_random_seed(0)
     nnm.CreateNewModel("m", [16], "relu", "1h", ["V", "T"], 0, ["DHL"], "adam", "mse", "0.03")
     nnm.TrainModel("m", 20, 32, 10)
     assert nnm.PredictNextCandle("m")["DHL"] == pytest.approx(by_hour[9], abs=0.1)

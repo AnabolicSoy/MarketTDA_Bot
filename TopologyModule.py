@@ -3,6 +3,8 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 
+os.environ.setdefault("POT_BACKEND_DISABLE_TENSORFLOW","1")   # POT computes the Wasserstein distance with numpy, but it also loads TensorFlow if it can, which takes seconds
+
 import gudhi as gd
 import numpy as np
 import pylab as pl

@@ -1,7 +1,4 @@
 import ast
-import tensorflow as tf
-from tensorflow import keras
-from keras import layers
 import numpy as np
 import dataSourceHandler as dsh
 import dataProcessingModule as dpm
@@ -9,7 +6,6 @@ import clusterAnalysisModule as cam
 import TopologyModule as tpm
 import os 
 from datetime import datetime,timezone
-from keras import optimizers
 from sklearn.linear_model import LinearRegression
 
 # name                  : model name in stored file
@@ -26,6 +22,8 @@ from sklearn.linear_model import LinearRegression
 #MAE	absolute error (robust to outliers)
 #Huber	mix of MSE + MAE (often best for finance)
 
+
+# keras loads tensorflow , which takes seconds : only the functions that need a network import it , so the window opens without waiting for it
 
 fileAdress = os.getcwd() + '/NN/'
 
@@ -255,7 +253,9 @@ def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
 
 
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
-   
+
+    import keras
+
     ##----------------------------------------------- Set Domain ------------------------------------------##
     
     print(" --- Create New Model --- ")
@@ -276,14 +276,14 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     layers_ = [ keras.Input( shape = (InputStructure.shape[1],) ) ]
 
     for x in neuronStructure_Array:
-        layers_.append( layers.Dense( int(x) , activation = actFunc ) )
+        layers_.append( keras.layers.Dense( int(x) , activation = actFunc ) )
 
-    layers_.append( layers.Dense( len(outputIndex_Array) , activation = 'linear' ) )   ## linear, outputs can be negative
+    layers_.append( keras.layers.Dense( len(outputIndex_Array) , activation = 'linear' ) )   ## linear, outputs can be negative
 
     model = keras.Sequential(layers_)
 
     keras.losses.get(loss_)     ## stops here with a wrong name , compile only looks at it when the training starts
-    model.compile(optimizer = optimizers.Adam(learning_rate= float(learningRate)), loss = loss_)
+    model.compile(optimizer = keras.optimizers.Adam(learning_rate= float(learningRate)), loss = loss_)
     model.optimizer.build(model.trainable_variables)   ## saved with the model, otherwise Keras warns on load
 
     ##--------------------------------------- Save Model ---------------------------------------------------##
@@ -375,6 +375,8 @@ def LoadNormalization(name):
 
 def TrainModel(name,maxCycles,batchSize,patience):
 
+    import keras
+
     modelPath = fileAdress + str(name) + "/modelData.keras"
 
     X,Y = LoadSamples(name)
@@ -410,6 +412,8 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
     if os.path.exists( fileAdress + str(name) + "/normalization.npz" ):     ## the last file that TrainModel writes
         return
 
+    import keras
+
     keras.utils.set_random_seed(0)
 
     CreateNewModel(name,[10,10,10,10],'relu',interval,dataType_Array,regressionMod,[output],'adam','mae','0.001')     ## does nothing if the interrupted one is there
@@ -419,6 +423,8 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
 # X in original units , returns predictions in original units
 
 def PredictSamples(name,X):
+
+    import keras
 
     norm = LoadNormalization(name)
 

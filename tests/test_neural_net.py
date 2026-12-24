@@ -1,6 +1,9 @@
 import os
+import subprocess
+import sys
 import warnings
 
+import keras
 import numpy as np
 import pytest
 
@@ -54,6 +57,15 @@ def predictable_candles(count=400, seed=0, target="DP"):
     return rows.tolist()
 
 
+def test_program_starts_without_loading_tensorflow(tmp_path):
+    # It takes seconds, so it waits for the first network
+    os.mkdir(tmp_path / "SQLite")
+    code = "import sys, The_Market_Oracle; print([x for x in ('tensorflow', 'keras') if x in sys.modules])"
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True,
+                            env={**os.environ, "PYTHONPATH": os.path.dirname(nnm.__file__)})
+    assert result.stdout.splitlines()[-1] == "[]"
+
+
 # ---- CreateNewModel
 
 def test_history_holds_the_previous_candles():
@@ -78,14 +90,14 @@ def test_model_keeps_its_settings():
 def test_hidden_layers_use_the_requested_sizes():
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     create(neurons=(7, 5, 3))
-    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    model = keras.models.load_model("NN/m/modelData.keras")
     assert [layer.units for layer in model.layers] == [7, 5, 3, 1]
 
 
 def test_only_the_output_layer_is_linear():
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     create(neurons=(7, 5))
-    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    model = keras.models.load_model("NN/m/modelData.keras")
     assert [layer.activation.__name__ for layer in model.layers] == ["relu", "relu", "linear"]
 
 
@@ -160,7 +172,7 @@ def test_new_model_loads_without_warnings():
     create(neurons=(7, 5))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        nnm.keras.models.load_model("NN/m/modelData.keras")
+        keras.models.load_model("NN/m/modelData.keras")
 
 
 @pytest.mark.parametrize("options", [{"optimizer": "nope"}, {"types": ("XX",)}, {"outputs": ("XX",)},
@@ -205,7 +217,7 @@ def test_training_stops_early_and_keeps_the_best_weights():
     x, y = saved()
     norm = nnm.LoadNormalization("m")
     _, val, _ = nnm.SplitByTime(len(x))
-    model = nnm.keras.models.load_model("NN/m/modelData.keras")
+    model = keras.models.load_model("NN/m/modelData.keras")
     loss = model.evaluate((x[val] - norm["inputMean"]) / norm["inputStd"],
                           (y[val] - norm["outputMean"]) / norm["outputStd"], verbose=0)
     assert loss == pytest.approx(min(history["val_loss"]), rel=1e-3)
