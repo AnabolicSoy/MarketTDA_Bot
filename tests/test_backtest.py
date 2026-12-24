@@ -124,7 +124,7 @@ def test_too_little_data_is_rejected():
         bt.walkForwardWindows(599, trainBlocks=4, testBlocks=8)
 
 
-@pytest.mark.parametrize("horizon", [1, 24])
+@pytest.mark.parametrize("horizon", [1, 24, 351])
 def test_model_only_sees_data_from_before_the_test_block(horizon):
     index = np.arange(1200.0)
     windows = bt.walkForwardWindows(1200, 4, 8)
@@ -141,7 +141,7 @@ def test_model_only_sees_data_from_before_the_test_block(horizon):
     assert seen == [(True, 400 - horizon + 1)] * 8
 
 
-@pytest.mark.parametrize("horizon", [0, 401, 700])
+@pytest.mark.parametrize("horizon", [0, 352, 700])  # 352 would leave less than bt.MIN_BLOCK samples to train with
 def test_horizon_that_does_not_fit_the_training_window_is_rejected(horizon):
     index = np.arange(1200.0)
     samples = bt.Samples(index.reshape(-1, 1), index, index)
@@ -499,6 +499,14 @@ def test_finds_a_planted_signal_and_nothing_in_a_random_walk(momentum, expected)
     settings = bt.Settings(seeds=2, randomRuns=100)
     result = bt.runBacktest(candles(1500, 3, momentum), settings)
     assert bt.verdict(result["runs"], result["buyAndHold"])[0] is expected
+
+
+@pytest.mark.parametrize("missing, inputs", [("1h", "P0,S"), ("1h", "P0,F"), ("15m", "P0,W1")])
+def test_command_line_says_which_candles_are_missing(monkeypatch, missing, inputs):
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols",
+                        lambda table: [] if table == f"rawData_{missing}_s" else candles(700))
+    with pytest.raises(SystemExit, match=f"no {missing} candles"):
+        bt.main(["--inputs", inputs])
 
 
 def test_command_line_reports_every_seed_and_saves_the_chart(monkeypatch, capsys):

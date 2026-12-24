@@ -204,9 +204,9 @@ def walkForwardPredict(samples, windows, fitPredict, horizon=1):
     With a horizon, the last training samples before a test block are left out: their targets use
     candles that had not closed at the first decision.
     """
-    trainLength = windows[0][1] - windows[0][0]
-    if not 1 <= horizon <= trainLength:  # beyond it, the end of the slice would wrap around to the future
-        raise ValueError(f"The horizon must be between 1 and {trainLength} candles, not {horizon}")
+    longest = windows[0][1] - windows[0][0] - MIN_BLOCK + 1  # leaves MIN_BLOCK samples to train with
+    if not 1 <= horizon <= longest:
+        raise ValueError(f"The horizon must be between 1 and {longest} candles, not {horizon}")
 
     return np.concatenate([
         fitPredict(samples.features[trainStart:testStart - horizon + 1],
@@ -544,6 +544,13 @@ def saveChart(result, settings, path, title=None):
     plt.close(fig)
 
 
+def storedCandles(interval):
+    rows = dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
+    if not rows:
+        raise SystemExit(f"There are no {interval} candles, import data first")
+    return rows
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Backtest of the neural network on stored candles")
     parser.add_argument("--interval", choices=CANDLES_PER_DAY, default=Settings.interval)
@@ -556,9 +563,8 @@ def main(arguments=None):
 
     periodRows = None
     if set(settings.inputs) & set(TOPOLOGY_METRICS):
-        periodRows = {interval: dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
-                      for interval, _, _ in tpm.PERIODS.values()}
-    rows = dsh.GetDataArray_SQL_AllCols(f"rawData_{settings.interval}_s")
+        periodRows = {interval: storedCandles(interval) for interval, _, _ in tpm.PERIODS.values()}
+    rows = storedCandles(settings.interval)
     funding = None
     if "F" in settings.inputs:
         lastClose = rows[-1][7] + DAY_MS // CANDLES_PER_DAY[settings.interval]
