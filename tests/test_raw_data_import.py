@@ -106,6 +106,19 @@ def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):
     subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, check=True, capture_output=True)
     assert os.listdir(tmp_path / "SQLite") == ["market.db"]
     db = sqlite3.connect(tmp_path / "SQLite" / "market.db")
+    columns = {table: len(db.execute(f"PRAGMA table_info({table})").fetchall())
+               for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert columns == {
+        **{f"rawData_{i}_{m}": 8 for i in INTERVALS for m in "sf"},
+        **{f"rawData_{i}_meta_{m}": 4 for i in INTERVALS for m in "sf"},
+        "proc_Ord0_Data_1d_s": 16, "proc_Ord0_Data_1h_s": 10, "proc_Ord0_Data_15m_s": 8,
+        "proc_Ord0_Data_1d_f": 14, "proc_Ord0_Data_1h_f": 8, "proc_Ord0_Data_15m_f": 6,
+        **{f"proc_Ord1_Data_{i}_s": 7 for i in INTERVALS},
+        **{f"secondOrderDelta_{i}_s": 4 for i in INTERVALS},
+        **{f"operatorAnalysis_{i}_s": 3 for i in INTERVALS},
+        "nestedVertexComputation_1h_15min_s": 3,
+        "persistenceDistance_1d": 8, "persistenceDistance_1w": 8, "meta_PDD_1d": 2, "meta_PDD_1w": 2,
+    }
     for interval in INTERVALS:
         for market in "sf":
             table = f"rawData_{interval}_{market}"
@@ -170,7 +183,7 @@ def test_import_replaces_previous_data(binance):
     assert open_times("1h") == expected_times("1h", 2)
 
 
-def test_failed_import_keeps_every_table(binance):
+def test_failed_import_keeps_every_table(binance, waits):
     dsh.ImportRawData(5, INTERVALS, True)
     before = {i: dsh.GetDataArray_SQL_AllCols(f"rawData_{i}_s") for i in INTERVALS}
     binance.fail_interval = "15m"
@@ -276,6 +289,7 @@ def waits(monkeypatch):
 
 @pytest.mark.parametrize("fault", [
     FakeResponse({"code": -1003}, 429),
+    FakeResponse("", 500),
     FakeResponse("<html>Bad gateway</html>", 502),
     FakeResponse("", 503),
     dsh.req.ConnectionError("connection reset"),
@@ -421,6 +435,17 @@ def test_download_of_exactly_one_page_stores_every_candle(binance):
     for count in (dsh.PAGE_LIMIT - 1, dsh.PAGE_LIMIT, dsh.PAGE_LIMIT + 1):
         rows = dsh.FetchCandles("1h", TODAY, TODAY + (count - 1) * hour, True)
         assert [row[-1] for row in rows] == [TODAY + i * hour for i in range(count)]
+
+
+def test_download_of_a_single_candle(binance):
+    # both bounds are inclusive
+    assert [row[-1] for row in dsh.FetchCandles("1h", TODAY, TODAY, True)] == [TODAY]
+
+
+def test_update_date_is_the_local_time_if_no_other_is_given(binance):
+    dsh.StoreRawData({"1d": [["1", "1", "1", "1", "1", 1, "1", DAY]]}, True, replace=True)
+    stored = dsh.datetime.strptime(dsh.GetRawDataSummary("1d", True)["lastUpdate"], "%d-%m-%Y %H:%M")
+    assert 0 <= (dsh.datetime.now() - stored).total_seconds() < 120
 
 
 def test_futures_and_spot_are_stored_apart(binance):
