@@ -403,6 +403,19 @@ def TrainModel(name,maxCycles,batchSize,patience):
     return history.history
 
 
+# creates and trains the model if it has no training , because it is new or because it was interrupted before the end
+
+def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
+
+    if os.path.exists( fileAdress + str(name) + "/normalization.npz" ):     ## the last file that TrainModel writes
+        return
+
+    keras.utils.set_random_seed(0)
+
+    CreateNewModel(name,[10,10,10,10],'relu',interval,dataType_Array,regressionMod,[output],'adam','mae','0.001')     ## does nothing if the interrupted one is there
+    TrainModel(name,200,256,8)
+
+
 # X in original units , returns predictions in original units
 
 def PredictSamples(name,X):
@@ -641,13 +654,7 @@ if __name__ == "__main__":
         'DHL_15m_V' : ('15m',['V','T'] ,0,'DHL') ,
     }
 
-    for modelName,(interval,dataTypes,pastCandles,output) in models.items():
+    for modelName,settings in models.items():
 
-        if not os.path.exists(fileAdress + modelName):
-
-            keras.utils.set_random_seed(0)
-
-            CreateNewModel(modelName,[10,10,10,10],'relu',interval,dataTypes,pastCandles,[output],'adam','mae','0.001')
-            TrainModel(modelName,200,256,8)
-
+        TrainMissingModel(modelName,*settings)
         ReportModel(modelName)

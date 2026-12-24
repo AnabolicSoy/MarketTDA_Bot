@@ -170,6 +170,21 @@ def test_training_stops_early_and_keeps_the_best_weights():
     assert loss == pytest.approx(min(history["val_loss"]), rel=1e-3)
 
 
+@pytest.mark.parametrize("before", ["nothing", "interrupted", "trained"])
+def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
+    """The script trains the missing models. One that was interrupted has its folder, but not the end of the training."""
+    fill_processed(predictable_candles(100))
+    if before != "nothing":
+        create()
+    if before == "trained":
+        nnm.TrainModel("m", 1, 32, 5)
+    trained = []
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: trained.append(name))
+    nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
+    assert os.path.exists("NN/m/modelData.keras")
+    assert trained == ([] if before == "trained" else ["m"])
+
+
 # ---- PredictNextCandle
 
 def test_prediction_uses_the_latest_candles_in_original_units():
