@@ -95,6 +95,10 @@ def test_candles_that_arrive_later_do_not_change_earlier_trades(plan):
 def test_too_little_history_before_the_start_is_rejected(plan):
     with pytest.raises(ValueError, match="before the start"):
         fwd.tradePair(candles(1400)[150:], None)
+    enough = 700 - 600  # first traded candle and candles of the training: the samples before it are the ones from here on
+    assert fwd.forwardWindows([(None,) * 7 + (hour * HOUR_MS,) for hour in range(1400)], 1400 - enough)[0] == (0, 600, 900)
+    with pytest.raises(ValueError, match="Only 599"):
+        fwd.forwardWindows([(None,) * 7 + (hour * HOUR_MS,) for hour in range(1400)], 1400 - enough - 1)
 
 
 # ---- portfolio
@@ -136,6 +140,13 @@ def test_the_correlation_is_the_mean_of_the_pairs():
     predictions, returns = rng.normal(size=(2, 50)), rng.normal(size=(2, 50))
     expected = np.mean([np.corrcoef(x, y)[0, 1] for x, y in zip(predictions, returns)])
     assert fwd.skill(predictions, returns)[0] == pytest.approx(expected)
+
+
+def test_luck_is_the_chance_of_drawing_directions_that_fit_as_well():
+    returns = np.tile([0.01, -0.01], 8)
+    predictions = returns * np.repeat([-1, 1], [4, 12])  # wrong in 4 of the 16 hours
+    # drawn at random, right minus wrong has a standard deviation of 4 and here it is 8: chance above 2 deviations
+    assert fwd.skill([predictions], [returns]) == pytest.approx((0.5, 0.0227501), rel=1e-5)
 
 
 def test_knowing_which_hours_are_volatile_is_not_skill():
@@ -209,7 +220,7 @@ def test_before_the_end_there_are_numbers_but_no_verdict(market, capsys):
     assert "300 of 800 candles" in out
     assert "Luck does as well" in out
     assert "Provisional" in out and "Verdict" not in out
-    assert str(np.datetime64(fwd.END, "ms"))[:10] in out
+    assert f"Run it again from {str(np.datetime64(fwd.END, 'ms'))[:10]} on" in out
 
 
 def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(market, capsys):
@@ -241,6 +252,12 @@ def test_a_pair_that_stopped_trading_is_not_ignored(market):
     market["rows"]["ADAUSDT"] = market["rows"]["ADAUSDT"][:1200]
     with pytest.raises(ValueError, match="ADAUSDT"):
         fwd.main()
+
+
+def test_a_pair_may_be_without_candles_for_one_day(market):
+    assert fwd.downloadCandles("ADAUSDT", 1699 * HOUR_MS + fwd.bt.DAY_MS)[-1][7] == 1699 * HOUR_MS
+    with pytest.raises(ValueError, match="no recent candles"):
+        fwd.downloadCandles("ADAUSDT", 1699 * HOUR_MS + fwd.bt.DAY_MS + 1)
 
 
 def test_a_candle_missing_in_one_candidate_is_left_out_of_both(market):
