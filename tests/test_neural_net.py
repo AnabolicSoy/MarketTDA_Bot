@@ -57,13 +57,16 @@ def predictable_candles(count=400, seed=0, target="DP"):
     return rows.tolist()
 
 
-def test_program_starts_without_loading_tensorflow(tmp_path):
-    # It takes seconds, so it waits for the first network
+def test_program_opens_and_predicts_without_loading_tensorflow(tmp_path):
+    # It takes seconds, and only the training needs it
     os.mkdir(tmp_path / "SQLite")
-    code = "import sys, The_Market_Oracle; print([x for x in ('tensorflow', 'keras') if x in sys.modules])"
-    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, check=True,
-                            env={**os.environ, "PYTHONPATH": os.path.dirname(nnm.__file__)})
-    assert result.stdout.splitlines()[-1] == "[]"
+    code = ("import sys, The_Market_Oracle as app; app.nnm.fileAdress = sys.argv[1]; "
+            "print(app.nnm.PredictSamples('DHL_1h_V', app.np.full((3, 36), 100.0)).shape, "
+            "[x for x in ('tensorflow', 'keras') if x in sys.modules])")
+    project = os.path.dirname(nnm.__file__)
+    result = subprocess.run([sys.executable, "-c", code, project + "/NN/"], cwd=tmp_path, capture_output=True, text=True, check=True,
+                            env={**os.environ, "PYTHONPATH": project})
+    assert result.stdout.splitlines()[-1] == "(3, 1) []"
 
 
 # ---- CreateNewModel
@@ -249,6 +252,52 @@ def test_prediction_uses_the_latest_candles_in_original_units():
     rows[-1][ORD0_1H.index("DV")] = 104.5
     fill_processed(rows)
     assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(102.25, abs=0.6)
+
+
+@pytest.mark.parametrize("name", ["DP_1h", "DHL_1h", "DHL_1h_V", "DHL_1h_Q", "DHL_15m_V"])
+def test_models_of_the_project_predict_the_same_as_keras(name, monkeypatch):
+    monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
+    norm = nnm.LoadNormalization(name)
+    x = np.random.default_rng(0).normal(norm["inputMean"], norm["inputStd"], (200, len(norm["inputMean"])))
+    model = keras.models.load_model(nnm.fileAdress + name + "/modelData.keras")
+    expected = model.predict((x - norm["inputMean"]) / norm["inputStd"], verbose=0) * norm["outputStd"] + norm["outputMean"]
+    np.testing.assert_allclose(nnm.PredictSamples(name, x), expected, rtol=0, atol=1e-5)
+
+
+def dense(units, activation="relu", **options):
+    return keras.layers.Dense(units, activation, **options)
+
+
+def in_a_line(*layers):
+    return keras.Sequential([keras.Input((6,)), *layers])
+
+
+def same_layer_twice():
+    x, layer = keras.Input((6,)), dense(6)
+    return keras.Model(x, dense(1, "linear")(layer(layer(x))))
+
+
+@pytest.mark.parametrize("network", [
+    lambda: in_a_line(dense(5), dense(4), dense(2, "linear")),
+    lambda: in_a_line(dense(5, "tanh"), dense(3, "softmax")),
+    lambda: in_a_line(dense(5, use_bias=False), dense(1, "linear")),
+    lambda: in_a_line(dense(5), keras.layers.LayerNormalization(), dense(1, "linear")),
+    same_layer_twice,
+], ids=["as in the program", "other activations", "without bias", "another layer", "same layer twice"])
+def test_any_network_predicts_the_same_as_keras(network):
+    model, rng = network(), np.random.default_rng(0)
+    model.set_weights([rng.normal(size=weights.shape) for weights in model.get_weights()])
+    os.mkdir("NN/m")
+    model.save("NN/m/modelData.keras")
+    x = rng.normal(size=(50, 6))
+    np.testing.assert_allclose(nnm.RunNetwork("m", x), model.predict(x, verbose=0), rtol=0, atol=1e-5)
+
+
+def test_damaged_network_is_refused():
+    os.mkdir("NN/m")
+    open("NN/m/modelData.keras", "w").close()
+    with pytest.raises(ValueError, match="modelData.keras"):
+        nnm.RunNetwork("m", np.zeros((1, 6)))
 
 
 def test_prediction_rejects_invalid_latest_candle():

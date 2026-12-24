@@ -1,4 +1,8 @@
 import ast
+import io
+import json
+import zipfile
+import h5py
 import numpy as np
 import dataSourceHandler as dsh
 import dataProcessingModule as dpm
@@ -23,7 +27,8 @@ from sklearn.linear_model import LinearRegression
 #Huber	mix of MSE + MAE (often best for finance)
 
 
-# keras loads tensorflow , which takes seconds : only the functions that need a network import it , so the window opens without waiting for it
+# keras loads tensorflow , which takes seconds : only the functions that create or train a network import it
+# the window opens and predicts without waiting for it
 
 fileAdress = os.getcwd() + '/NN/'
 
@@ -420,17 +425,59 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
     TrainModel(name,200,256,8)
 
 
+activations = { 'linear' : lambda x : x , 'relu' : lambda x : np.maximum(x,0) }
+
+
+# kernel , bias and activation of each layer that keras saved
+# None if there is anything else than what CreateNewModel makes with these activations
+
+def ReadLayers(modelPath):
+
+    try:
+        with zipfile.ZipFile(modelPath) as model , h5py.File( io.BytesIO( model.read("model.weights.h5") ) , "r" ) as weights:
+
+            network = json.loads( model.read("config.json") )
+            layers = [ x for x in network["config"]["layers"] if x["class_name"] != "InputLayer" ]
+            output = []
+
+            for x,layer in enumerate(layers):
+
+                saved = weights[ f"layers/dense_{x}/vars" if x > 0 else "layers/dense/vars" ]     ## numbered by their order , the names in the config can differ
+                kernel,bias = [ saved[key][()] for key in sorted(saved) ]
+
+                output.append( [ kernel , bias , activations[ str(layer["config"]["activation"]) ] ] )
+
+    except (KeyError,ValueError,OSError,zipfile.BadZipFile):
+        return None
+
+    return output if network["class_name"] == "Sequential" and all( x["class_name"] == "Dense" for x in layers ) else None
+
+
+# the same as model.predict , without keras if it can
+
+def RunNetwork(name,X):
+
+    modelPath = fileAdress + str(name) + "/modelData.keras"
+
+    layers = ReadLayers(modelPath)
+
+    if layers is None:
+        import keras
+        return keras.models.load_model( modelPath , compile = False ).predict( X , verbose = 0 )
+
+    for kernel,bias,actFunc in layers:
+        X = actFunc( X @ kernel + bias )
+
+    return X
+
+
 # X in original units , returns predictions in original units
 
 def PredictSamples(name,X):
 
-    import keras
-
     norm = LoadNormalization(name)
 
-    model = keras.models.load_model( fileAdress + str(name) + "/modelData.keras" , compile = False )
-
-    return model.predict( ( X - norm['inputMean'] ) / norm['inputStd'] , verbose = 0 ) * norm['outputStd'] + norm['outputMean']
+    return RunNetwork( name , ( X - norm['inputMean'] ) / norm['inputStd'] ) * norm['outputStd'] + norm['outputMean']
 
 
 # open time of the candle after the last one in the data base , ms UTC

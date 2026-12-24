@@ -1,5 +1,6 @@
 customtkinter==6.0.0
 gudhi==3.13.0
+h5py==3.14.0
 keras==3.16.0
 matplotlib==3.11.2
 numpy==2.5.5
