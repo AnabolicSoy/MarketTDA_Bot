@@ -10,9 +10,9 @@ Every main idea was tested, some of them only in one simple form.
 
 ## How the ideas were tested
 
-Most tests used the last 1000 days: the first 70% for training, the next 15% for validation and the last 15% for the test. A relation with the next candle counts only if it is larger than its margin of error, with the same sign, in training and in test. The margins come from whole weeks, because neighboring candles are alike. With the usual margin, 26% to 51% of the correlations between unrelated series looked real, instead of 5%.
+Most tests used the last 1000 days: the first 70% for training, the next 15% for validation and the last 15% for the test. A relation with the next candle counts only if it is larger than its margin of error, with the same sign, in training and in test. The margins come from whole weeks, because neighboring candles are alike. With the usual margin, 26% to 51% of the correlations between simulated series with no relation looked real, instead of 5%.
 
-For the range, each idea was added to a simple formula: the mean range of the last 1, 3, 6, 24 and 168 candles, plus the hour and the weekday. An idea counts only if it lowers the error of that formula in validation and in test. The formula is hard to beat. On 1h its error is 0.25 percentage points, the same as the best network, against 0.32 for repeating the current range.
+For the range, each idea was added to a simple formula: the mean range of the last 1, 3, 6, 24 and 168 candles, plus the hour and the weekday. An idea counts only if it lowers the error of that formula in validation and in test. The formula is hard to beat. On 1h its error is 0.25 percentage points, the same as a network with the same inputs, against 0.32 for repeating the current range.
 
 In the tables, **nothing** means no relation with the direction and no improvement of that formula.
 
@@ -21,7 +21,7 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Idea | What was tested | Result |
 |---|---|---|
 | Indicators as network inputs | Price change of the next hour | Error of 0.315 percentage points, against 0.314 for predicting no change |
-| Natural clusters, transition matrix, price tag | Clusters of `S0`, `S1` and `S2`, also as a network input | Two clusters in each space: the calm and the agitated part of one cloud, with no gap between them. On 1h and 15m their size, transitions and next range hold in the test, their price tag does not. As an input, nothing |
+| Natural clusters, transition matrix, price tag | Clusters of `S0`, `S1` and `S2`, also as a network input | Two clusters in each space, with no gap between them. In `S0` and `S1` they are the calm and the agitated part of one cloud. In `S2` the small one has the candles where the volume comes back after a fall (on 1d, mostly Sundays). On 1h and 15m their size and transitions hold in the test, and so does the next range, except in `S2` on 15m. Their price tag does not. As an input, nothing |
 | Price sorted clusters | Five equal groups, sorted by price change | Large moves follow large moves. One effect on the direction holds, after small rises on 15m: -0.008% per candle, 25 times less than the fees |
 | Correlation matrix of each cluster, A(n) to B(n+1) | Every indicator with the next price change, and a price forecast with one matrix per cluster | No correlation holds on 1h and 1d. On 15m only `DLC` does, in the calm clusters, and it is tiny (0.02 to 0.04). The forecast is no better than without clusters |
 | Persistence diagrams | Wasserstein and bottleneck distances between consecutive days and weeks, and total persistence | The distances do not improve the price network. Total persistence follows the range, but adds nothing to the formula |
@@ -33,7 +33,7 @@ In the tables, **nothing** means no relation with the direction and no improveme
 | Tangent space | Number of dimensions of the cloud around each candle | 6 to 10 out of 21, and fewer before large moves, but nothing beyond the formula |
 | Weighted point cloud | The last 24 candles, weighted by volume, and the 15m candles of the day, with the least traded ones entering the cloud later | Nothing |
 | Matrix operators | The three in `operatorAnalysis`, and the six as drawn here and in `DataFlow.drawio`, which end in another vector (see question 3) | Nothing. On the range, those of the code gain 0.5% in the test, but validation does not confirm it |
-| The 4h scale | Clusters, transitions, price tags and correlations, on 20,423 candles from August 2017 to December 2026 | The same as on 1h: a calm and an agitated cluster in each space, and no direction. None of the 245 correlations with the next price change holds |
+| The 4h scale | Clusters, transitions, price tags and correlations, on 20,423 candles from August 2017 to December 2026 | The same as on 1h: two clusters in each space, a calm and an agitated one in `S0` and `S1`, and no direction. None of the 245 correlations with the next price change holds |
 | Binary Gene Code | A genetic search of the structure of the range network: its layers, neurons, activation and learning rate. One search for each year from 2021 to 2026, with 39 to 51 structures each | Nothing. The structures found have 0.8% to 1.5% less error in validation, but 0.24% more (-0.20% to +0.78%) in the year that follows. The limit seems to be the inputs, not the structure |
 
 ## StateTransitionHypothesis.drawio
@@ -58,7 +58,7 @@ The design gives each hour the four 15m candles inside it. The distances between
 
 The formula was refitted as time advanced, always on earlier candles only. A second calculation, with other code and more candles, gave -1.13% on 1h and -1.74% on 1d. On 1h the error falls in every year. On 1d the gain is less regular: in the second calculation 2022 stays the same. The 1h network gains the same from these inputs: -1.07% (-1.23% to -0.91%) on 59,426 hours, and also in every year from 2020 to 2026. The program uses the network with them, `DHL_1h_Q`.
 
-They help more when the hour is already running, as it usually is when the program makes the prediction. With one, two or three of its 15m candles closed, the error in 2026 falls by 16%, 36% and 70%. The program joins them with the prediction of the network.
+They help more when the hour is already running, as it usually is when the program makes the prediction. With one, two or three of its 15m candles closed, the error in 2026 falls by 16%, 35% and 69%. The program joins them with the prediction of the network.
 
 On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
 
