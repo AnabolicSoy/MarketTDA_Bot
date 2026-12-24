@@ -95,6 +95,26 @@ def test_standard_deviation():
     assert dpm.computeStandardDeviation([2, 4, 4, 4, 5, 5, 7, 9]) == pytest.approx(2)
 
 
+def test_array_by_standard_deviation():
+    assert dpm.computeArrayBySTD([2, 4, 4, 4, 5, 5, 7, 9]) == pytest.approx([-1.5, -.5, -.5, -.5, 0, 0, 1, 2])
+
+
+@pytest.mark.parametrize("value", [5.0, 0.1])  # the average of three 0.1 is not exactly 0.1
+def test_array_by_standard_deviation_is_undefined_for_a_constant_series(value):
+    assert np.isnan(dpm.computeArrayBySTD([value] * 3)).all()
+
+
+@pytest.mark.parametrize("power", [1, 1.5, 2, 3])
+def test_norm_does_not_depend_on_the_signs(power):
+    assert dpm.MinkowskiNorm([-3, 3], power) == pytest.approx(3)
+    assert dpm.MinkowskiNorm([-1, 2, -4], power) == pytest.approx(dpm.MinkowskiNorm([1, 2, 4], power))
+
+
+def test_norm_is_the_mean_of_the_powers():
+    assert dpm.MinkowskiNorm([3, 4], 2) == pytest.approx(12.5 ** 0.5)
+    assert dpm.MinkowskiNorm([1, 2, 6], 1) == pytest.approx(3)
+
+
 def test_euclidian_distance():
     assert dpm.EuclidianDistance([0, 0], [3, 4]) == pytest.approx(5)
 
@@ -170,6 +190,37 @@ def test_anomaly_detector_when_both_changes_are_large(last_trade_count, flag):
     assert dpm.tradeCountAnomalyDetector(rows)[3] == flag  # 0 : same direction, 3 : opposite directions
 
 
+def rows_with_changes(volume, trade_count):
+    """Candles whose volume and trade count change by these percentages."""
+    steps = [np.cumprod([1000] + [1 + change / 100 for change in changes]) for changes in (volume, trade_count)]
+    return anomaly_rows(*steps)
+
+
+# after changes of 10% up and down : small is below their deviation, large is above
+@pytest.mark.parametrize("volume, trade_count, flag", [
+    (1, 1, 0), (-1, -1, 0), (.5, .5, 0), (-.5, -.5, 0), (50, 50, 0), (-40, -40, 0),   # together
+    (50, 1, 1), (1, 50, 1), (-40, -1, 1), (-1, -40, 1),                               # same direction, one is large
+    (1, -1, 1), (-1, 1, 1), (.5, -.5, 1), (-.5, .5, 1),                               # opposite directions, both small
+    (0, 1, 1), (1, 0, 1), (0, -1, 1), (-1, 0, 1),                                     # no change is not a direction
+    (50, -1, 2), (1, -40, 2), (-40, 1, 2), (-1, 50, 2),                               # opposite directions, one is large
+    (50, -40, 3), (-40, 50, 3)])                                                      # opposite directions, both large
+def test_anomaly_detector_flags(volume, trade_count, flag):
+    before = [10, -10, 10, -10]
+    assert dpm.tradeCountAnomalyDetector(rows_with_changes(before + [volume], before + [trade_count]))[-1] == flag
+
+
+def test_anomaly_detector_change_equal_to_the_deviation_is_not_large():
+    # the changes are +50% and -50%, so their deviation is exactly 50
+    assert dpm.tradeCountAnomalyDetector(anomaly_rows([100, 150, 75], [100, 150, 75]))[-1] == 0
+    assert dpm.tradeCountAnomalyDetector(anomaly_rows([100, 150, 75], [100, 150, 300]))[-1] == 2
+
+
+def test_expanding_deviation_is_the_deviation_of_the_values_so_far():
+    values = [np.nan, 7, 3, np.nan, 12, -5, 0.5]
+    expected = [np.nan, np.nan] + [np.nanstd(values[:x + 1]) for x in range(2, 7)]
+    assert dpm.expandingStandardDeviation(values) == pytest.approx(expected, nan_ok=True)
+
+
 def test_anomaly_detector_does_not_use_later_candles():
     rows = make_candles(60, HOUR)
     np.testing.assert_array_equal(dpm.tradeCountAnomalyDetector(rows)[:30], dpm.tradeCountAnomalyDetector(rows[:30]))
@@ -224,11 +275,131 @@ def test_nested_vertex_accepts_null_from_the_database():
     assert to_vertex == pytest.approx([5 / 3])
 
 
+def test_tensor_operation_is_the_matrix_product():
+    first, second = [[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10]]
+    assert dpm.tensorOp(first, second) == (np.array(second) @ np.array(first)).tolist()
+    assert dpm.tensorOp(second, second[:1]) == [[7 * 7 + 8 * 9, 7 * 8 + 8 * 10]]
+    assert dpm.tensorOp(first, [[1, 2, 3]]) == 0  # the sizes do not match
+
+
 def test_operator_analysis_accepts_null_from_the_database():
     rows = [[1, 2, 3, 4, None, None, 0, 0], [1, 2, 3, 4, 5, 6, 0, 0]]
     for state in dpm.operatorAnalysis(rows, [1.0, 1.0], [1.0, 1.0], "15m"):
         assert math.isnan(state[0][0][0])
         assert math.isfinite(state[1][0][0])
+
+
+def test_operator_analysis_refuses_an_interval_without_a_known_column():
+    with pytest.raises(KeyError):
+        dpm.operatorAnalysis([[1, 2, 3, 4, 5, 6, 7, 8]], [1.0], [1.0], "4h")
+
+
+def random_table(count, columns, seed=3):
+    return np.random.default_rng(seed).normal(100, 5, (count, columns))
+
+
+@pytest.mark.parametrize("interval, columns", [("1d", 16), ("1h", 10), ("15m", 8)])
+def test_operator_analysis_gives_each_candle_the_same_as_alone(interval, columns):
+    table = random_table(30, columns).tolist()
+    table[4][4] = None  # NULL in the database
+    volume, price = random_table(30, 2, seed=4).T.tolist()
+    price[7] = np.nan  # candle without trades
+    together = dpm.operatorAnalysis(table, volume, price, interval)
+    for x in range(30):
+        alone = dpm.operatorAnalysis(table[x:x + 1], volume[x:x + 1], price[x:x + 1], interval)
+        for states, state in zip(together, alone):
+            np.testing.assert_array_equal(states[x][0][0], state[0][0][0])  # equal, not almost equal
+        assert math.isnan(together[0][x][0][0]) == (x in (4, 7))
+
+
+def test_nested_vertex_compares_the_columns_with_the_same_name():
+    names_1h = ("DHL", "DOC", "DHO", "DLC", "DV", "DVM8", "DTMR", "DTMRMA8", "DP", "DTC")
+    names_15m = ("DHL", "DOC", "DHO", "DLC", "DV", "DTMR", "DP", "DTC")
+    shared = ("DHL", "DOC", "DHO", "DLC", "DV", "DTMR")
+    hour, quarters = random_table(1, 10), random_table(4, 8, seed=4)
+
+    def point(row, names):
+        return [dict(zip(names, row))[name] for name in shared]
+
+    main, vertices = point(hour[0], names_1h), [point(row, names_15m) for row in quarters]
+    to_main, to_vertex, _ = dpm.nestedVertexComputation_1h_to_15m(hour, [0], quarters, [i * QUARTER for i in range(4)])
+    assert to_main == pytest.approx([np.mean([math.dist(main, v) for v in vertices])])
+    assert to_vertex == pytest.approx([np.mean([math.dist(vertices[a], vertices[b]) for a in range(4) for b in range(a)])])
+
+
+def test_nested_vertex_gives_each_hour_the_same_as_alone():
+    hours, quarters = random_table(30, 10), random_table(120, 8, seed=4)
+    times_1h, times_15m = [x * HOUR for x in range(30)], [x * QUARTER for x in range(120)]
+    del times_15m[50]  # the hour 12 is not complete
+    quarters = np.delete(quarters, 50, axis=0).tolist()
+    together = dpm.nestedVertexComputation_1h_to_15m(hours.tolist(), times_1h, quarters, times_15m)
+    for x in range(30):
+        alone = dpm.nestedVertexComputation_1h_to_15m(hours[x:x + 1].tolist(), times_1h[x:x + 1], quarters, times_15m)
+        for values, value in zip(together, alone):
+            np.testing.assert_array_equal(values[x], value[0])
+            assert math.isnan(values[x]) == (x == 12)
+
+
+@pytest.mark.parametrize("hours, quarters", [(0, 0), (0, 8), (2, 0)])
+def test_nested_vertex_without_candles(hours, quarters):
+    result = dpm.nestedVertexComputation_1h_to_15m([CANDLE_1H] * hours, [x * HOUR for x in range(hours)],
+                                                   [vertex(1)] * quarters, [x * QUARTER for x in range(quarters)])
+    for values in result:
+        assert len(values) == hours and np.isnan(np.array(values, dtype=float)).all()
+
+
+def test_nested_vertex_refuses_candles_without_their_times():
+    with pytest.raises(ValueError):
+        dpm.nestedVertexComputation_1h_to_15m([CANDLE_1H], [0, HOUR], [vertex(1)], [0])
+    with pytest.raises(ValueError):
+        dpm.nestedVertexComputation_1h_to_15m([CANDLE_1H], [0], [vertex(1)] * 2, [0])
+
+
+@pytest.mark.parametrize("interval, columns", [("1d", 16), ("1h", 10), ("15m", 8)])
+def test_every_series_is_a_list(interval, columns):
+    # a debug button removes the first value, and with arrays a + b would add the values without an error
+    rows = make_candles(8, HOUR)
+    zero = getattr(dpm, f"ZeroOrderIndicators_{interval}")(rows)
+    first = dpm.FirstOrderIndicators(rows, *zero[:5])
+    states = dpm.operatorAnalysis(list(zip(*zero)), *first[:2], interval)
+    tangent = dpm.TangentDeltaModel([1.0] * 8, 7, [1.0] * 8, 30)
+    nested = dpm.nestedVertexComputation_1h_to_15m(random_table(8, 10), range(8), random_table(8, 8), range(8))
+    assert [len(x) for x in (zero, first, dpm.secondOrderDelta(rows), states, tangent, nested)] == [columns, 7, 4, 3, 2, 3]
+    for series in (*zero, *first, *dpm.secondOrderDelta(rows), *states, *tangent, *nested):
+        assert type(series) is list and len(series) == 8
+    assert all(type(value) is list for series in states for state in series for value in (state, state[0]))
+
+
+def count_calls(monkeypatch, name):
+    calls, function = [], getattr(dpm, name)
+    monkeypatch.setattr(dpm, name, lambda *arguments: calls.append(name) or function(*arguments))
+    return calls
+
+
+# "Process Data" goes through the whole history, one candle at a time took most of its time
+@pytest.mark.parametrize("count", [1, 500])
+def test_operator_analysis_computes_all_the_candles_at_once(monkeypatch, count):
+    calls = count_calls(monkeypatch, "tensorOp")
+    states = dpm.operatorAnalysis(random_table(count, 8), *random_table(count, 2).T, "15m")
+    assert [len(state) for state in states] == [count] * 3
+    assert len(calls) == 6  # two products for each of the three operators
+
+
+@pytest.mark.parametrize("count", [1, 500])
+def test_nested_vertex_computes_all_the_hours_at_once(monkeypatch, count):
+    calls = count_calls(monkeypatch, "EuclidianDistance")
+    times = [[x * step for x in range(size)] for size, step in ((count, HOUR), (4 * count, QUARTER))]
+    result = dpm.nestedVertexComputation_1h_to_15m(random_table(count, 10), times[0], random_table(4 * count, 8), times[1])
+    assert [len(values) for values in result] == [count] * 3
+    assert len(calls) == 4 + 6  # the hour to each of its vertices, and the edges between them
+
+
+@pytest.mark.parametrize("count", [2, 500])
+def test_first_order_computes_all_the_distances_at_once(monkeypatch, count):
+    calls = count_calls(monkeypatch, "EuclidianDistance")
+    rows = make_candles(count, HOUR)
+    distances = dpm.FirstOrderIndicators(rows, *dpm.ZeroOrderIndicators_1h(rows)[:5])[-1]
+    assert len(distances) == count and len(calls) == 1
 
 
 def test_correlation_of_a_linear_relation_is_one():
@@ -240,6 +411,18 @@ def test_correlation_of_a_linear_relation_is_one():
 def test_correlation_with_a_constant_series_is_undefined():
     assert math.isnan(dpm.computeCov([1, 2, 3], [5, 5, 5], True))
     assert math.isnan(dpm.computeCov([0.1] * 3, [0.1] * 3, True))  # their average is not exactly 0.1
+
+
+@pytest.mark.parametrize("value", [5.0, 0.1])  # the average of three 0.1 is not exactly 0.1
+def test_correlation_is_undefined_when_only_one_series_is_constant(value):
+    for x, y in (([value] * 3, [1, 2, 3]), ([1, 2, 3], [value] * 3)):
+        assert math.isnan(dpm.computeCov(x, y, True))
+        assert dpm.computeCov(x, y, False) == pytest.approx(0)  # the covariance is defined
+
+
+def test_two_pairs_are_enough_for_a_correlation():
+    assert dpm.computeCov([1, 2], [5, 3], True) == pytest.approx(-1)
+    assert dpm.computeCov([1, 3], [5, 3], False) == pytest.approx(-2)
 
 
 def test_correlation_without_enough_pairs_is_undefined():

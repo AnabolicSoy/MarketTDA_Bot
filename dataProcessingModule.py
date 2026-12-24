@@ -8,7 +8,8 @@ QUARTER_HOUR_MS = 15 * 60 * 1000
 def computeArrayBySTD(data_array):
     output_array = []
 
-    std = computeStandardDeviation(data_array)
+    # a series that never changes has no deviation, even when rounding leaves a tiny one
+    std = np.nan if min(data_array) == max(data_array) else computeStandardDeviation(data_array)
 
     avg = sum(data_array)/len(data_array)
 
@@ -31,24 +32,34 @@ def computeStandardDeviation(data):
 # Rule for every indicator: without enough history, or when it is not defined, the value
 # is NaN (NULL in SQLite). Never a value taken from later candles, never infinity.
 
-def safeDivide(numerator,denominator):
+def safeDivide(numerator,denominator): # numbers or whole columns
 
-    if denominator == 0:
-        return np.nan
+    with np.errstate(divide = 'ignore',invalid = 'ignore'):
+        return np.where( np.equal(denominator,0) , np.nan , np.divide(numerator,denominator) )[()]
 
-    return numerator / denominator
+def toLists(*series): # the rest of the program gets lists, where a + b joins and does not add
+
+    return tuple( np.asarray(values).tolist() for values in series )
 
 def ratioToPrevious(values): # values[x] / values[x-1]
 
-    return [ np.nan if x == 0 else safeDivide(values[x],values[x-1]) for x in range(len(values)) ]
+    values = np.asarray(values,dtype = float)
+
+    return safeDivide( values , np.concatenate([ [np.nan] , values[:-1] ]) )   # the first one has no previous
 
 def ratioToMovingAverage(values,interval): # values[x] / average of the interval values ending at x
 
-    return [ safeDivide(value,average) for value,average in zip(values,MovingAverage(values,interval)) ]
+    return safeDivide( values , MovingAverage(values,interval) )
 
 def takerMakerRatio(data): # ( volume - taker volume ) / taker volume
 
-    return [ safeDivide(x[4] - x[6],x[6]) for x in data ]
+    return safeDivide( data[:,4] - data[:,6] , data[:,6] )
+
+def priceRatios(data): # DHL , DOC , DHO , DLC
+
+    openPrice,high,low,close = data.T[:4]
+
+    return high / low * 100 , openPrice / close * 100 , high / openPrice * 100 , low / close * 100
 
 def TangentDeltaModel(quantity_1lower,interval_1lower,quantity_2higher,interval_2higher):
 
@@ -59,13 +70,10 @@ def TangentDeltaModel(quantity_1lower,interval_1lower,quantity_2higher,interval_
     # arcTan (d 30MA / dx )
     # delta ( arcTan (d 7MA / dx ) | arcTan (d 30MA / dx ) )
 
-    angle_1 = [ np.arctan( (ratio * 100) - 100 ) for ratio in ratioToPrevious(movAvg_1) ]
-    angle_2 = [ np.arctan( (ratio * 100) - 100 ) for ratio in ratioToPrevious(movAvg_2) ]
+    angle_1 = np.arctan( ratioToPrevious(movAvg_1) * 100 - 100 )
+    angle_2 = np.arctan( ratioToPrevious(movAvg_2) * 100 - 100 )
 
-    outputRel = [ (safeDivide(v1,v2) * 100) - 100 for v1,v2 in zip(angle_1,angle_2) ]
-    outputAbs = [ v1 - v2 for v1,v2 in zip(angle_1,angle_2) ]
-
-    return outputRel,outputAbs # Tangent Delta Model
+    return toLists( safeDivide(angle_1,angle_2) * 100 - 100 , angle_1 - angle_2 ) # Tangent Delta Model : relative , absolute
 
 def MovingAverage(array,interval): # NaN until there are interval values
 
@@ -259,7 +267,7 @@ def MinkowskiNorm( floatArray : list [float] , p : float ):
 
     for x in floatArray:
 
-        sumV += np.float_power(x,p)
+        sumV += np.float_power(abs(x),p)
 
     sumV = sumV/m
     return np.float_power(sumV,1/p)
@@ -277,26 +285,16 @@ def ZeroOrderIndicators_15m(jsonData):
 
     data = np.array(jsonData,dtype = float)
 
-    DHL = []
-    DOC = []
-    DHO = []
-    DLC = []
-
-    for x in data:
-
-        DHL.append( (x[1] / x[2])*100 )
-        DOC.append( (x[0] / x[3])*100 )
-        DHO.append( (x[1] / x[0])*100 )
-        DLC.append( (x[2] / x[3])*100 )
+    DHL,DOC,DHO,DLC = priceRatios(data)
     
-    DV  = [ ratio * 100 for ratio in ratioToPrevious(data[:,4]) ]
-    DP  = [ ratio * 100 for ratio in ratioToPrevious(data[:,3]) ]
-    DTC = [ ratio * 100 for ratio in ratioToPrevious(data[:,5]) ]
+    DV  = ratioToPrevious(data[:,4]) * 100
+    DP  = ratioToPrevious(data[:,3]) * 100
+    DTC = ratioToPrevious(data[:,5]) * 100
 
     TMR  = takerMakerRatio(data)
     DTMR = ratioToPrevious(TMR)
 
-    return DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC # Zero Order Indicators 15m
+    return toLists(DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC) # Zero Order Indicators 15m
 
 def ZeroOrderIndicators_1h(jsonData):
 
@@ -312,25 +310,15 @@ def ZeroOrderIndicators_1h(jsonData):
     print("ZeroOrderIndicators --- Start")
     data = np.array(jsonData,dtype = float)
 
-    DHL = []
-    DOC = []
-    DHO = []
-    DLC = []
-
-    for x in data:
-
-        DHL.append( (x[1] / x[2])*100 )
-        DOC.append( (x[0] / x[3])*100 )
-        DHO.append( (x[1] / x[0])*100 )
-        DLC.append( (x[2] / x[3])*100 )
+    DHL,DOC,DHO,DLC = priceRatios(data)
     
 
 
-    DV  = [ ratio * 100 for ratio in ratioToPrevious(data[:,4]) ]
-    DP  = [ ratio * 100 for ratio in ratioToPrevious(data[:,3]) ]
-    DTC = [ ratio * 100 for ratio in ratioToPrevious(data[:,5]) ]
+    DV  = ratioToPrevious(data[:,4]) * 100
+    DP  = ratioToPrevious(data[:,3]) * 100
+    DTC = ratioToPrevious(data[:,5]) * 100
 
-    DVM8 = [ ratio * 100 for ratio in ratioToMovingAverage(data[:,4],8) ]
+    DVM8 = ratioToMovingAverage(data[:,4],8) * 100
 
     TMR     = takerMakerRatio(data)
     DTMR    = ratioToPrevious(TMR)
@@ -338,7 +326,7 @@ def ZeroOrderIndicators_1h(jsonData):
 
     print("ZeroOrderIndicators --- End")
 
-    return DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8,DP,DTC # Zero Order Indicators 1h
+    return toLists(DHL,DOC,DHO,DLC,DV,DVM8,DTMR,DTMRMA8,DP,DTC) # Zero Order Indicators 1h
 
 def ZeroOrderIndicators_1d(jsonData):
 
@@ -357,17 +345,7 @@ def ZeroOrderIndicators_1d(jsonData):
     # DLC     # delta ( Low  | Close  ) %
 
 
-    DHL = []
-    DOC = []
-    DHO = []
-    DLC = []
-
-    for x in data:
-
-        DHL.append( (x[1] / x[2])*100 )
-        DOC.append( (x[0] / x[3])*100 )
-        DHO.append( (x[1] / x[0])*100 )
-        DLC.append( (x[2] / x[3])*100 )
+    DHL,DOC,DHO,DLC = priceRatios(data)
       
     # DV      # delta ( volume N | volume N-1 ) %
 
@@ -377,12 +355,12 @@ def ZeroOrderIndicators_1d(jsonData):
     # DVM100  # delta ( Volume Moving Average 100 TimeUnit | Volume ) % 
     # DVM200  # delta ( Volume Moving Average 200 TimeUnit | Volume ) %
 
-    DV  = [ ratio * 100 for ratio in ratioToPrevious(data[:,4]) ]
-    DP  = [ ratio * 100 for ratio in ratioToPrevious(data[:,3]) ]
-    DTC = [ ratio * 100 for ratio in ratioToPrevious(data[:,5]) ]
+    DV  = ratioToPrevious(data[:,4]) * 100
+    DP  = ratioToPrevious(data[:,3]) * 100
+    DTC = ratioToPrevious(data[:,5]) * 100
 
     DVM7, DVM25, DVM50, DVM100, DVM200 = [
-        [ ratio * 100 for ratio in ratioToMovingAverage(data[:,4],interval) ] for interval in (7,25,50,100,200) ]
+        ratioToMovingAverage(data[:,4],interval) * 100 for interval in (7,25,50,100,200) ]
 
     # --- pre computation --- #   
     # --- Maker volume = (Volume - Taker volume)
@@ -407,11 +385,9 @@ def ZeroOrderIndicators_1d(jsonData):
     print("ZeroOrderIndicators --- End")
 
 
-    return DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21,DP,DTC # Zero Order Indicators(jsonData):
+    return toLists(DHL,DOC,DHO,DLC,DV,DVM7,DVM25,DVM50,DVM100,DVM200,DTMR,DTMRMA7,DTMRMA14,DTMRMA21,DP,DTC) # Zero Order Indicators(jsonData):
 
 def FirstOrderIndicators(rawData,DHL,DOC, DHO, DLC,DV):
-
-    dataLength = len(DHL)
 
     #Delta_HO_LC    dif from High Open delta to Low Close Delta, how much of a push upwards or downwards there was in relation to eachother, or how symetrical was the up and down push 
     #Delta_HL_OC    dif from total day price change and open close price change
@@ -421,49 +397,24 @@ def FirstOrderIndicators(rawData,DHL,DOC, DHO, DLC,DV):
     # Delta_DeltaVolume_DeltaTradeCount
 
 
-    
-    priceCloseValues = []    # close
+    openPrice,close,volume,tradeCount = np.array(rawData,dtype = float).T[[0,3,4,5]]
 
-    for x in rawData:
-        priceCloseValues.append(float(x[3]))
+    avgVolPerTrade = safeDivide(volume,tradeCount)
 
+    deltaHOLC = np.divide(DHO,DLC)
+    deltaHLOC = np.divide(DHL,DOC)
 
+    priceChangePerTrade = safeDivide( close / openPrice * 100 - 100 , tradeCount )
 
+    delta_Percent_arcTan_7MA30MA , delta_Absolute_arcTan_7MA30MA = TangentDeltaModel(close,7,close,30)
 
-    avgVolPerTrade = []
+    primitives = np.array([ DHL , DOC , DHO , DLC , DV ])    # Euclidian Distance Primitive Values ( DHL DOC DHO DLC DV )
 
-    for x in range(len(rawData)):
-        avgVolPerTrade.append( safeDivide(float(rawData[x][4]),float(rawData[x][5])) )
-
-
-    deltaHOLC = []
-    deltaHLOC = []
-    
-    for x in range(len(DHL)):
-        deltaHOLC.append( DHO[x] / DLC[x] )
-        deltaHLOC.append( DHL[x] / DOC[x] )
+    # the first candle has no previous one
+    euclidDistancePrimitive = np.concatenate([ [np.nan] , EuclidianDistance( primitives[:,:-1] , primitives[:,1:] ) ])
 
 
-
-    priceChangePerTrade = []
-
-    for x in range(len(rawData)):
-        priceChangePerTrade.append ( safeDivide( ((float(rawData[x][3])/float(rawData[x][0]))*100)-100 , float(rawData[x][5]) ) )
-
-
-
-    delta_Percent_arcTan_7MA30MA , delta_Absolute_arcTan_7MA30MA = TangentDeltaModel(priceCloseValues,7,priceCloseValues,30)  
-
-    euclidDistancePrimitive = []    # Euclidian Distance Primitive Values ( DHL DOC DHO DLC DV )
-    
-    euclidDistancePrimitive.append(np.nan)    # the first candle has no previous one
-
-    for x in range( 1 , dataLength ):
-                
-        euclidDistancePrimitive.append( EuclidianDistance( [ DHL[x-1] ,DOC[x-1] ,DHO[x-1] ,DLC[x-1] , DV[x-1] ] ,[ DHL[x] ,DOC[x] ,DHO[x] ,DLC[x] , DV[x] ]   )  )
-
-
-    return  avgVolPerTrade,priceChangePerTrade,deltaHOLC,deltaHLOC,delta_Percent_arcTan_7MA30MA, delta_Absolute_arcTan_7MA30MA , euclidDistancePrimitive # first order indicators
+    return toLists(avgVolPerTrade,priceChangePerTrade,deltaHOLC,deltaHLOC,delta_Percent_arcTan_7MA30MA,delta_Absolute_arcTan_7MA30MA,euclidDistancePrimitive) # first order indicators
 
 def SecondOrderIndicators(data):
 
@@ -487,44 +438,26 @@ def nestedVertexComputation_1h_to_15m( data_1h, openTimes_1h, data_15m, openTime
 
     print("-------nestedVertexComputation_1h_to_15m-------")
 
-    candles_15m = dict(zip(openTimes_15m,data_15m,strict = True))
+    row_15m = { time : x for x,(time,_) in enumerate(zip(openTimes_15m,data_15m,strict = True)) }
 
-    array_vertexToMain = []
-    array_vertexToVertex = []
+    # every element is the column with all the hours, so each distance is computed once and not once per hour
+    main = np.array([ [ row[c] for c in (0,1,2,3,4,6) ] for row,_ in zip(data_1h,openTimes_1h,strict = True) ],dtype = float).reshape(-1,6).T
 
-    for candle_1h,openTime in zip(data_1h,openTimes_1h,strict = True):
+    data_15m = np.array([ row[:6] for row in data_15m ] + [ [np.nan] * 6 ],dtype = float).T   # the last one stands for a missing candle
 
-        rows = [ candles_15m.get(openTime + i*QUARTER_HOUR_MS) for i in range(4) ]
+    vertices = [ data_15m[ : , [ row_15m.get(openTime + i*QUARTER_HOUR_MS,-1) for openTime in openTimes_1h ] ] for i in range(4) ]
 
-        if any(row is None for row in rows):
-            array_vertexToMain.append(np.nan)
-            array_vertexToVertex.append(np.nan)
-            continue
+    vertexToMain = np.mean([ EuclidianDistance(main,v) for v in vertices ],axis = 0)
 
-        main = np.array([ candle_1h[c] for c in (0,1,2,3,4,6) ],dtype = float)
-        vertices = [ np.array(row[:6],dtype = float) for row in rows ]
+    # mean of the six edges = each vertex against the other three (YOLO.drawio)
+    vertexToVertex = np.mean([ EuclidianDistance(a,b) for a,b in combinations(vertices,2) ],axis = 0)
 
-        array_vertexToMain.append( np.mean([ EuclidianDistance(main,v) for v in vertices ]) )
-
-        # mean of the six edges = each vertex against the other three (YOLO.drawio)
-        array_vertexToVertex.append( np.mean([ EuclidianDistance(a,b) for a,b in combinations(vertices,2) ]) )
-
-    delta_array = [ toMain - toVertex for toMain,toVertex in zip(array_vertexToMain,array_vertexToVertex) ]
-
-    return array_vertexToMain,array_vertexToVertex,delta_array # nested Vertex Computation 1h to 15m
+    return toLists( vertexToMain , vertexToVertex , vertexToMain - vertexToVertex ) # nested Vertex Computation 1h to 15m
 
 def operatorAnalysis( proc_Data , avgVolPerTrade , priceChangePerTrade , timeFrameStr ):
     print(" ============= operatorAnalysis ================= ")
-    dtmrID = -1
 
-    if(timeFrameStr == '1d'):
-            dtmrID = 10
-    
-    elif(timeFrameStr == '1h'):
-            dtmrID = 6
-    
-    elif(timeFrameStr == '15m'):
-            dtmrID = 5
+    dtmrID = { '1d' : 10 , '1h' : 6 , '15m' : 5 }[timeFrameStr]   # column of DTMR in the zero order table
 
     proc_Data = np.array(proc_Data,dtype = float)   # NULL in the database becomes NaN
 
@@ -532,47 +465,18 @@ def operatorAnalysis( proc_Data , avgVolPerTrade , priceChangePerTrade , timeFra
     print( " avgVolPerTrade Data len = " + str( len( avgVolPerTrade ) ))
     print( " priceChangePerTrade Data len = " + str( len( priceChangePerTrade ) ))
         
-    stateArray_1 = []
-    stateArray_2 = []
-    stateArray_3 = []
-    
-    rowVec = []
-    colVec = []
-    
-    opertator_1 = []
-    opertator_2 = []
-    opertator_3 = []
+    DHL,DOC,DHO,DLC = proc_Data.T[:4]
 
-    for x in range(len(proc_Data)):
+    # every element is the column with all the candles, so tensorOp runs once and not once per candle
+    rowVec = [ [ proc_Data[:,4] ] , [ proc_Data[:,dtmrID] ] ]
+    colVec = [ [ np.array(avgVolPerTrade,dtype = float) , np.array(priceChangePerTrade,dtype = float) ] ]
 
-        rowVec.append( [ [ proc_Data[x][4] ] , [ proc_Data[x][dtmrID] ] ] )
-        
-        #colVec.append( [ [  proc_Data[x][4]  ,  proc_Data[x][dtmrID]  ] ] )
-        colVec.append( [ [ avgVolPerTrade[x] , priceChangePerTrade[x] ] ] )
+    operators = ( [ [ DHL , DOC ] , [ DHO , DLC ] ] ,
+                  [ [ DHO , DOC ] , [ DHL , DLC ] ] ,
+                  [ [ DHL , DLC ] , [ DHO , DOC ] ] )
 
-        opertator_1.append( [  [ proc_Data[x][0] , proc_Data[x][1] ] , [ proc_Data[x][2] , proc_Data[x][3] ] ] )
-        opertator_2.append( [  [ proc_Data[x][2] , proc_Data[x][1] ] , [ proc_Data[x][0] , proc_Data[x][3] ] ] )
-        opertator_3.append( [  [ proc_Data[x][0] , proc_Data[x][3] ] , [ proc_Data[x][2] , proc_Data[x][1] ] ] )
-
-    #print("--------rowVec------colVec------opertator_1--------")
-
-    #print(rowVec)
-    #print(colVec)
-    #print(opertator_1)
-
-    #print("---------------------------------------------------")
-
-    for x in range(len( proc_Data )):
-        
-        intermediate_vector_1 = tensorOp(rowVec[x],opertator_1[x])
-        intermediate_vector_2 = tensorOp(rowVec[x],opertator_2[x])
-        intermediate_vector_3 = tensorOp(rowVec[x],opertator_3[x])
-
-        stateArray_1.append( tensorOp(intermediate_vector_1,colVec[x])) 
-        stateArray_2.append( tensorOp(intermediate_vector_2,colVec[x])) 
-        stateArray_3.append( tensorOp(intermediate_vector_3,colVec[x])) 
-
-    return stateArray_1,stateArray_2,stateArray_3 # operator analysis
+    # one 1x1 state for each candle
+    return toLists(*[ tensorOp( tensorOp(rowVec,operator) , colVec )[0][0].reshape(-1,1,1) for operator in operators ]) # operator analysis
 
 def secondOrderDelta(rawData):
 
@@ -582,8 +486,8 @@ def secondOrderDelta(rawData):
     #makerVolume [6]
 
     # ratio of the ratios to the previous candle, needs three candles
-    return tuple( ratioToPrevious( ratioToPrevious([ float(row[column]) for row in rawData ]) )
-                  for column in (3,4,5,6) ) # second order delta
+    return toLists(*[ ratioToPrevious( ratioToPrevious([ float(row[column]) for row in rawData ]) )
+                      for column in (3,4,5,6) ]) # second order delta
 
 def InterUnitPriceDelta_01(rawData):
 
