@@ -520,15 +520,24 @@ def test_running_hour_ignores_the_candles_of_other_hours():
 
 # ---- ReportModel
 
-def test_report_shows_the_evaluation_and_the_prediction(capsys):
-    fill_processed(predictable_candles(100))
-    create()
-    nnm.TrainModel("m", 1, 32, 5)
+def report(capsys):
+    """The words of each line that ReportModel prints."""
     capsys.readouterr()
     nnm.ReportModel("m")
-    out = capsys.readouterr().out
-    assert "noChange" in out
-    assert "m {'DP': " in out
+    return [line.split() for line in capsys.readouterr().out.splitlines()]
+
+
+def test_report_shows_the_evaluation_and_the_prediction(capsys):
+    fill_processed(predictable_candles(100, target="DHL"))
+    create(outputs=("DHL", "DV"))
+    nnm.TrainModel("m", 1, 32, 5)
+    lines = report(capsys)
+    score, prediction = nnm.EvaluateModel("m"), nnm.PredictNextCandle("m")
+    for method in ("model", "linear"):
+        assert [method, f"{score[method]['mae']:.3f}", f"{score[method]['direction']:.1f}"] in lines
+    assert ["noChange", f"{score['noChange']['mae']:.3f}", "-"] in lines  # it never says up or down
+    assert score["formula"] is None and ["formula", "-", "-"] in lines  # too few candles
+    assert " ".join(lines[-1]).startswith(f"m : DHL {prediction['DHL']:.3f} , DV {prediction['DV']:.3f} for the candle of")
 
 
 def test_report_says_which_candle_is_predicted(capsys):
@@ -537,9 +546,7 @@ def test_report_says_which_candle_is_predicted(capsys):
     fill("rawData_1h_s", [[1] * 7 + [start + i * 3_600_000] for i in range(100)])
     create()
     nnm.TrainModel("m", 1, 32, 5)
-    capsys.readouterr()
-    nnm.ReportModel("m")
-    assert "for the candle of 2026-01-09 04:00 UTC" in capsys.readouterr().out
+    assert " ".join(report(capsys)[-1]).endswith("for the candle of 2026-01-09 04:00 UTC")
 
 
 def test_report_without_candles_gives_the_reason():
@@ -559,8 +566,6 @@ def test_report_without_the_sample_arrays_still_predicts(capsys):
     nnm.TrainModel("m", 1, 32, 5)
     for name in ("Input", "Output", "Current"):
         os.remove(f"NN/m/{name}_Data.npy")
-    capsys.readouterr()
-    nnm.ReportModel("m")
-    out = capsys.readouterr().out
-    assert "can not be evaluated" in out
-    assert "m {'DP': " in out
+    lines = report(capsys)
+    assert "m can not be evaluated".split() in [line[:5] for line in lines]
+    assert lines[-1][:3] == ["m", ":", "DP"]

@@ -688,13 +688,21 @@ def EvaluateModel(name):
 def ReportModel(name):
 
     if os.path.exists( fileAdress + str(name) + "/Input_Data.npy" ):
-        print(name, EvaluateModel(name))
+
+        print(name, ": mean error ( percentage points ) and right calls of up or down ( % ) on the newest candles , not used in the training")
+
+        for method,score in EvaluateModel(name).items():
+
+            mae,direction = [ '-' if score is None or score[key] is None else f"{score[key]:.{digits}f}" for key,digits in (('mae',3),('direction',1)) ]
+
+            print( f"    {method:<10}{mae:>8}{direction:>8}" )
+
     else:
         print(name, "can not be evaluated without its sample arrays, delete NN/" + str(name) + " and run again to train it with the current data")
 
-    prediction = PredictNextCandle(name)
+    prediction = ' , '.join( f"{key} {value:.3f}" for key,value in PredictNextCandle(name).items() )
 
-    print(name, prediction, "for the candle of", FormatTime( NextOpenTime( ReadMetaData(name)['modelTimeInerval'] ) ))
+    print(name, ":", prediction, "for the candle of", FormatTime( NextOpenTime( ReadMetaData(name)['modelTimeInerval'] ) ))
 
 
 if __name__ == "__main__":
