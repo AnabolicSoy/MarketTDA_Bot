@@ -82,6 +82,17 @@ def test_features_never_use_future_candles(interval):
     np.testing.assert_allclose(bt.inputTable(rows[:290], interval, inputs), bt.inputTable(rows, interval, inputs)[:290])
 
 
+@pytest.mark.parametrize("interval, minutes", [("1d", 24 * 60), ("1h", 60), ("15m", 15)])
+def test_the_candles_of_a_day_fill_it(interval, minutes):  # the dates and the yearly Sharpe come from here
+    assert bt.CANDLES_PER_DAY[interval] * minutes == 24 * 60
+
+
+def test_the_backtest_that_was_reported_is_the_one_that_runs_without_options():
+    assert bt.Settings() == bt.Settings(interval="1h", inputs=("P0", "S"), horizon=1, fee=0.001, seeds=11, trainBlocks=4,
+                                        testBlocks=8, maxEpochs=100, patience=10, randomRuns=500)
+    assert (bt.HIDDEN_LAYERS, bt.LEARNING_RATE, bt.BATCH_SIZE, bt.MIN_TRADES) == ([10, 10, 10, 10], 0.001, 32, 30)
+
+
 def test_target_is_the_return_of_the_candle_after_the_features():
     rows = candles(60)
     close = closes(rows)

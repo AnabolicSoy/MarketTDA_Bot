@@ -219,7 +219,7 @@ def market(plan, monkeypatch):
         state["asked"].append((symbol, interval, spot, startTime, endTime))
         return [row for row in rows[symbol] if startTime <= row[7] <= endTime]
 
-    monkeypatch.setattr(bt.dsh, "GetBinance", lambda path, params, spot: {"serverTime": state["now"]})
+    monkeypatch.setattr(bt.dsh, "GetBinance", lambda path, params, spot: {("/time", True): {"serverTime": state["now"]}}[path, spot])
     monkeypatch.setattr(bt.dsh, "FetchCandles", fetch)
     return state
 
@@ -236,7 +236,8 @@ def test_before_the_end_there_are_numbers_but_no_verdict(market, capsys):
     assert f"Run it again from {str(np.datetime64(fwd.END, 'ms'))[:10]} on" in out
 
 
-def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(market, capsys):
+def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(market, monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)  # no chart from other tests
     market["now"] = 1650 * HOUR_MS
     fwd.main()
     out = capsys.readouterr().out
@@ -248,11 +249,13 @@ def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(marke
 
 
 def test_the_report_shows_the_numbers_of_each_pair_and_of_all_together(market, monkeypatch, capsys):
-    market["now"] = 1650 * HOUR_MS
+    market["now"] = fwd.END  # the last candle has just closed
     shown, report = [], fwd.printReport
     monkeypatch.setattr(fwd, "printReport", lambda *given, **options: shown.append(given) or report(*given, **options))
     fwd.main()
-    rows = {line[:16].strip(): line[16:].split() for line in capsys.readouterr().out.splitlines()}
+    out = capsys.readouterr().out
+    assert "800 of 800 candles" in out and "Verdict" in out
+    rows = {line[:16].strip(): line[16:].split() for line in out.splitlines()}
     (results, judged), = shown
     for name, result in {**results, "Together": judged}.items():
         row = bt.medians(result["runs"])
