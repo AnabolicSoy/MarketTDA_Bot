@@ -1,6 +1,7 @@
 import os
 import re
 import time
+import tkinter
 from tkinter import messagebox
 
 import pytest
@@ -222,6 +223,61 @@ def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_comm
     assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 3, "15m": 2}
 
 
+@pytest.fixture
+def program(oracle, monkeypatch):
+    """The names of the program after it ran as a script, with its real window, which is never shown."""
+    monkeypatch.undo()  # the real buttons
+    monkeypatch.setattr(oracle.uih.ctk.CTk, "mainloop", lambda root: None)
+    with open(oracle.__file__, encoding="utf-8") as file:
+        code = compile(file.read(), oracle.__file__, "exec")
+    for attempt in range(5):
+        names = {"__name__": "__main__", "__file__": oracle.__file__}
+        try:
+            exec(code, names)
+            break
+        except tkinter.TclError as error:  # on Windows, Tcl sometimes fails to read its own files
+            if attempt == 4 or "usable" not in str(error):
+                raise
+            time.sleep(1)
+    yield names
+    names["rootUI"].destroy()
+
+
+def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # one test, because a second window can fail to open
+    def texts(labels):
+        return [label.cget("text") for label in labels]
+
+    assert texts(program["lb_rawCount"]) == [
+        " Raw Data : 60 candles (60.0 days) ", " Raw Data : 60 candles (2.5 days) ", " Raw Data : 240 candles (2.5 days) "]
+    assert [texts(program["lb_prediction"][interval]) for interval in ("1h", "15m", "1d")] == [
+        NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
+    assert program["dropdown_TimeInterval"].get() == "all"
+    assert program["SelectedDays"]() == 50
+
+    buttons = {widget.cget("text").strip(): widget for widget in program["rootUI"].winfo_children()
+               if isinstance(widget, oracle.uih.ctk.CTkButton)}
+    assert {text: button.cget("command").__name__ for text, button in buttons.items()} == {
+        "Clear and Import Raw Data": "ImportAllData",
+        "Clear and Process Raw Data": "ProcessAllData",
+        "Add Raw Data": "AddData",
+        "Predict Next Candle": "PredictCandle",
+        "Update and Predict": "UpdateAndPredict",
+        "Print Meta Data": "PrintMetaData",
+        "Print Raw Data": "PrintRawData",
+        "Print Processed Data": "PrintProcData",
+        "Debug 1": "DebugFunc_1",
+        "Debug 2": "DebugFunc_2",
+        "Debug 3": "DebugFunc_3",
+    }
+
+    states = []
+    program["rootUI"].update = lambda: states.append({button.cget("state") for button in buttons.values()})  # the real one shows the window
+    buttons["Clear and Process Raw Data"].invoke()
+    assert states and all(state == {"disabled"} for state in states)
+    assert {button.cget("state") for button in buttons.values()} == {"normal"}
+    assert texts(program["lb_processedCount"])[2] == " Processed Data : 240 candles (2.5 days) "
+
+
 def prediction_texts(oracle, interval="1h"):
     return [label.text for label in oracle.lb_prediction[interval]]
 
@@ -352,6 +408,19 @@ def test_prediction_names_the_button_to_press_when_the_data_is_not_processed(ora
         oracle.PredictCandle()
 
 
+def test_error_of_another_model_is_not_hidden_by_the_one_without_15m_candles(oracle, monkeypatch):
+    asked = []
+
+    def fail(name):
+        asked.append(name)
+        raise ValueError("latest candles have invalid values")
+
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", fail)
+    with pytest.raises(ValueError, match="invalid values"):
+        oracle.PredictRange("DHL_15m_V")
+    assert asked == ["DHL_15m_V"]
+
+
 def test_next_24_hours_are_predicted_from_50_days(oracle, project_models):
     store_1h_candles(oracle, 1_767_571_200_000, 50 * 24)  # as after importing "50 days", the first choice in the window
     oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")  # the daily candles are not used
@@ -473,6 +542,20 @@ def test_print_processed_data(oracle, capsys):
     oracle.ProcessAllData()
     oracle.PrintProcData()
     assert "Data rows : 60" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["PrintRawData", "PrintProcData"])
+def test_printing_without_candles_says_so(oracle, capsys, name):
+    oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")
+    capsys.readouterr()
+    getattr(oracle, name)()
+    assert capsys.readouterr().out.splitlines()[-1].strip() == "No Data"
+
+
+def test_print_meta_data_names_the_chosen_interval(oracle, monkeypatch, capsys):
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown("15m"), raising=False)
+    oracle.PrintMetaData()
+    assert capsys.readouterr().out.strip() == "15m"
 
 
 @pytest.mark.parametrize("name", ["DebugFunc_1", "DebugFunc_2", "DebugFunc_3"])
