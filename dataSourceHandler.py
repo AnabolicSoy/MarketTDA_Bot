@@ -329,7 +329,7 @@ def StoredBounds(tableName): # first and last openTime, None if there are no can
 
 
 # the readers only compare the number of rows, so the indicators of other candles would be taken as the ones of the new candles
-# the topology distances stay, each one has its own time
+# and the topology of a past day is not computed again, only its first time
 
 def DeleteIndicators(time_interval, spot_true_futures_false): # inside the transaction that replaces the candles
 
@@ -339,7 +339,7 @@ def DeleteIndicators(time_interval, spot_true_futures_false): # inside the trans
     tables = [ f"{x}_{time_interval}_s" for x in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis") ]
 
     if time_interval in ('1h','15m'):
-        tables.append("nestedVertexComputation_1h_15min_s")
+        tables += [ "nestedVertexComputation_1h_15min_s" , { '15m' : "persistenceDistance_1d" , '1h' : "persistenceDistance_1w" }[time_interval] ]
 
     for table in tables:
         dataBase.execute(f"DELETE FROM {table}")  # DeleteIndicators

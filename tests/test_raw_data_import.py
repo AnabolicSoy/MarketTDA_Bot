@@ -514,6 +514,7 @@ def test_written_rows_are_seen_by_other_programs(binance):
 
 PROCESSED = {f"{table}_{interval}_s": interval for interval in INTERVALS
              for table in ("proc_Ord0_Data", "proc_Ord1_Data", "secondOrderDelta", "operatorAnalysis")}
+PROCESSED |= {"persistenceDistance_1d": "15m", "persistenceDistance_1w": "1h"}  # with the candles they come from
 NESTED = "nestedVertexComputation_1h_15min_s"  # one row for each 1h candle, from the 1h and the 15m ones
 
 
@@ -527,7 +528,7 @@ def processed(binance):
         for table, interval in {**PROCESSED, NESTED: "1h"}.items():
             columns = len(dsh.dataBase.execute(f"PRAGMA table_info({table})").fetchall())
             dsh.DeleteLibrary_SQL(table)
-            dsh.AddData2DArray_SQL(table, [(1,) * columns] * len(open_times(interval)))
+            dsh.AddData2DArray_SQL(table, [(row,) * columns for row in range(len(open_times(interval)))])
 
     dsh.ImportRawData(3, INTERVALS, True)
     process()
