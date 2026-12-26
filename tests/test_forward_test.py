@@ -298,8 +298,37 @@ def test_the_chart_shows_the_pairs_that_are_judged_together(market, monkeypatch)
 def test_a_pair_that_stopped_trading_is_not_ignored(market):
     market["now"] = 1650 * HOUR_MS
     market["rows"]["ADAUSDT"] = market["rows"]["ADAUSDT"][:1200]
-    with pytest.raises(ValueError, match="ADAUSDT"):
+    with pytest.raises(SystemExit, match="ADAUSDT has no recent candles"):  # a sentence, without the traceback
         fwd.main()
+
+
+@pytest.mark.parametrize("failing", ["GetBinance", "FetchCandles"])
+def test_without_a_connection_the_reason_is_a_sentence(market, monkeypatch, failing):
+    def fail(*_):
+        raise bt.dsh.req.ConnectionError("no network")
+
+    market["now"] = 1650 * HOUR_MS
+    monkeypatch.setattr(bt.dsh, "RETRY_WAITS", [])
+    monkeypatch.setattr(bt.dsh, failing, fail)
+    with pytest.raises(SystemExit, match="The candles could not be downloaded: no network"):
+        fwd.main()
+
+
+def test_a_passing_failure_of_the_clock_is_tried_again(market, monkeypatch):
+    market["now"] = 1000 * HOUR_MS
+    answers = [bt.dsh.req.ConnectionError("cut"), {"serverTime": market["now"]}]
+
+    def clock(*_):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(bt.dsh, "GetBinance", clock)
+    monkeypatch.setattr(bt.dsh, "RETRY_WAITS", [0])
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+    fwd.main()
+    assert answers == []
 
 
 def test_a_pair_may_be_without_candles_for_one_day(market):

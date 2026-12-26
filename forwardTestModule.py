@@ -58,7 +58,7 @@ CANDLES_PER_YEAR = 365 * 24
 def downloadCandles(symbol, lastOpenTime):
     rows = dsh.FetchCandles("1h", START - (TRAIN_CANDLES + SPARE_CANDLES) * HOUR_MS, lastOpenTime, True, symbol)
     if not rows or lastOpenTime - rows[-1][7] > bt.DAY_MS:
-        raise ValueError(f"{symbol} has no recent candles, the test can not go on as planned")
+        raise bt.CannotRun(f"{symbol} has no recent candles, the test can not go on as planned")
     return rows
 
 
@@ -189,9 +189,14 @@ def printReport(results, judged, finished):
 
 
 def main():
-    now = dsh.GetBinance("/time", None, True)["serverTime"]
-    lastOpenTime = min(now, END) - HOUR_MS  # closed candles only, and none after the period
-    rowsByPair = downloadCandidates(lastOpenTime)
+    try:
+        now = dsh.GetBinancePatiently("/time", None, True, lambda: None)["serverTime"]
+        lastOpenTime = min(now, END) - HOUR_MS  # closed candles only, and none after the period
+        rowsByPair = downloadCandidates(lastOpenTime)
+    except dsh.req.RequestException as error:
+        raise SystemExit(f"The candles could not be downloaded: {error}")
+    except bt.CannotRun as error:
+        raise SystemExit(str(error))
     networks = newNetworks(rowsByPair[CANDIDATES[0]])
     results = {}
     for symbol, rows in rowsByPair.items():
