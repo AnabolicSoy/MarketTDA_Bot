@@ -3,12 +3,13 @@ import subprocess
 import sys
 import warnings
 
-import keras
 import numpy as np
 import pytest
 
 import dataSourceHandler as dsh
 import NeuralNetModule as nnm
+
+# keras is imported inside the tests that need it: it takes seconds, and the others run without it
 
 COLS = {"1d": 16, "1h": 10, "15m": 8}
 ORD0_1H = ["DHL", "DOC", "DHO", "DLC", "DV", "DVM8", "DTMR", "DTMRMA8", "DP", "DTC"]
@@ -91,6 +92,7 @@ def test_model_keeps_its_settings():
 
 
 def test_hidden_layers_use_the_requested_sizes():
+    import keras
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     create(neurons=(7, 5, 3))
     model = keras.models.load_model("NN/m/modelData.keras")
@@ -98,6 +100,7 @@ def test_hidden_layers_use_the_requested_sizes():
 
 
 def test_only_the_output_layer_is_linear():
+    import keras
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     create(neurons=(7, 5))
     model = keras.models.load_model("NN/m/modelData.keras")
@@ -176,6 +179,7 @@ def test_distances_to_the_15m_candles_are_an_input_of_1h_only():
 
 
 def test_new_model_loads_without_warnings():
+    import keras
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     create(neurons=(7, 5))
     with warnings.catch_warnings():
@@ -218,6 +222,7 @@ def test_normalization_is_computed_on_the_training_part_only():
 
 
 def test_training_stops_early_and_keeps_the_best_weights():
+    import keras
     fill("proc_Ord0_Data_1h_s", np.random.default_rng(1).normal(100, 1, (200, 10)).tolist())
     create(neurons=(32,))
     history = nnm.TrainModel("m", 500, 32, 5)
@@ -250,6 +255,7 @@ def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
 @pytest.mark.parametrize("stopped", ["Output_Data", "Input_Data", "Current_Data", "modelData", "trained modelData", "normalization"])
 def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stopped, monkeypatch):
     """Closed in the middle of any file, the program leaves half of it. The next run has to end with a trained model."""
+    import keras
     fill_processed(predictable_candles(100))
     monkeypatch.setattr(nnm, "minimumDays", 0)
     file, skip = stopped.split()[-1], stopped.startswith("trained")
@@ -320,6 +326,7 @@ def test_prediction_uses_the_latest_candles_in_original_units():
 
 @pytest.mark.parametrize("name", ["DP_1h", "DHL_1h", "DHL_1h_V", "DHL_1h_Q", "DHL_15m_V"])
 def test_models_of_the_project_predict_the_same_as_keras(name, monkeypatch):
+    import keras
     monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
     norm = nnm.LoadNormalization(name)
     x = np.random.default_rng(0).normal(norm["inputMean"], norm["inputStd"], (200, len(norm["inputMean"])))
@@ -329,14 +336,22 @@ def test_models_of_the_project_predict_the_same_as_keras(name, monkeypatch):
 
 
 def dense(units, activation="relu", **options):
+    import keras
     return keras.layers.Dense(units, activation, **options)
 
 
+def normalization():
+    import keras
+    return keras.layers.LayerNormalization()
+
+
 def in_a_line(*layers):
+    import keras
     return keras.Sequential([keras.Input((6,)), *layers])
 
 
 def same_layer_twice():
+    import keras
     x, layer = keras.Input((6,)), dense(6)
     return keras.Model(x, dense(1, "linear")(layer(layer(x))))
 
@@ -345,7 +360,7 @@ def same_layer_twice():
     lambda: in_a_line(dense(5), dense(4), dense(2, "linear")),
     lambda: in_a_line(dense(5, "tanh"), dense(3, "softmax")),
     lambda: in_a_line(dense(5, use_bias=False), dense(1, "linear")),
-    lambda: in_a_line(dense(5), keras.layers.LayerNormalization(), dense(1, "linear")),
+    lambda: in_a_line(dense(5), normalization(), dense(1, "linear")),
     same_layer_twice,
 ], ids=["as in the program", "other activations", "without bias", "another layer", "same layer twice"])
 def test_any_network_predicts_the_same_as_keras(network):
