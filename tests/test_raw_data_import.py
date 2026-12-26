@@ -299,6 +299,14 @@ def waits(monkeypatch):
     return seconds
 
 
+def web_page():
+    """A real answer with status 200 that is not JSON, as sent by a proxy or a hotel network."""
+    response = dsh.req.Response()
+    response.status_code = 200
+    response._content = b"<html>Please sign in</html>"
+    return response
+
+
 @pytest.mark.parametrize("fault", [
     FakeResponse({"code": -1003}, 429),
     FakeResponse("", 500),
@@ -307,6 +315,8 @@ def waits(monkeypatch):
     dsh.req.ConnectionError("connection reset"),
     dsh.req.ReadTimeout("no answer"),
     dsh.req.exceptions.ChunkedEncodingError("the answer was cut"),
+    dsh.req.exceptions.ContentDecodingError("the answer is damaged"),
+    web_page(),
     FakeResponse("", 429, {"Retry-After": "Wed, 23 Dec 2026 23:00:00 GMT"}),  # the other form that HTTP allows
 ])
 def test_import_survives_a_passing_failure(binance, waits, fault):

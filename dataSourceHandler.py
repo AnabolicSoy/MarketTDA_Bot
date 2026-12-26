@@ -235,6 +235,10 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
 
 RETRY_WAITS = [1,2,4,8]  # seconds before each new attempt
 
+# the last two : a damaged answer, and a web page instead of the data (a proxy, a hotel network)
+PASSING_FAILURES = ( req.HTTPError, req.ConnectionError, req.Timeout, req.exceptions.ChunkedEncodingError,
+                     req.exceptions.ContentDecodingError, req.exceptions.JSONDecodeError )
+
 LONGEST_WAIT = 120       # seconds, if Binance asks for more the download fails
 
 
@@ -267,7 +271,7 @@ def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries 
         try:
             return GetBinance(path, params, spot_true_futures_false)
 
-        except (req.HTTPError, req.ConnectionError, req.Timeout, req.exceptions.ChunkedEncodingError) as error:
+        except PASSING_FAILURES as error:
 
             wait = SecondsToWait(error, plannedWait)
 
