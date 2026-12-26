@@ -37,7 +37,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `python NeuralNetModule.py` | Trains the models that are missing in `NN` and shows their errors |
+| `python NeuralNetModule.py` | Trains the models that are missing in `NN`, which needs at least 50 days of candles, and shows the errors of all of them |
 | `python clusterAnalysisModule.py --interval 1h --excel` | Describes the clusters of the indicators, also in a workbook |
 | `python backtestModule.py --interval 1h` | Shows whether trading on the predictions would have made money |
 | `python forwardTestModule.py` | Asks the same of candles that no backtest had used when the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
