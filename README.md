@@ -39,7 +39,7 @@ Other commands:
 | `python NeuralNetModule.py` | Trains the models that are missing in `NN` and shows their errors |
 | `python clusterAnalysisModule.py --interval 1h --excel` | Describes the clusters of the indicators, also in a workbook |
 | `python backtestModule.py --interval 1h` | Shows whether trading on the predictions would have made money |
-| `python forwardTestModule.py` | Asks the same of candles that came after the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
+| `python forwardTestModule.py` | Asks the same of candles that no backtest had used when the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
 | `pip install -r requirements-dev.txt` and `python -m pytest` | Runs the tests |
 
 `DESIGN_RESULTS.md` says what came out of each idea in the two designs.
