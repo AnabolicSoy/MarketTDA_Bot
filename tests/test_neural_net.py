@@ -155,7 +155,7 @@ def test_model_needs_at_least_one_valid_sample(types, count):
 def test_model_rejects_inputs_and_outputs_of_different_candles():
     fill("proc_Ord0_Data_1h_s", numbered(6, 10))
     fill("secondOrderDelta_1h_s", numbered(5, 4))
-    with pytest.raises(ValueError, match="length mismatch between inputs and outputs"):
+    with pytest.raises(ValueError, match="processed data does not match the candles"):
         create(types=("S",))
 
 
@@ -404,6 +404,16 @@ def test_prediction_says_when_more_candles_are_needed(count, message):
         dsh.cursor.execute("UPDATE proc_Ord0_Data_1h_s SET DHL = NULL WHERE rowid = (SELECT max(rowid) FROM proc_Ord0_Data_1h_s)")
     with pytest.raises(ValueError, match=message):
         nnm.PredictNextCandle("m")
+
+
+@pytest.mark.parametrize("types", [["P0", "S"], ["V", "T"]])
+def test_training_says_when_the_candles_were_never_processed(types):
+    """More days would not help: the candles are there, only "Add Raw Data" was used."""
+    fill("rawData_1h_s", [[1, 101, 100, 1, 1, 1, 1, i * 3_600_000] for i in range(300)])
+    for table in ("proc_Ord0_Data_1h_s", "secondOrderDelta_1h_s"):
+        dsh.DeleteLibrary_SQL(table)
+    with pytest.raises(ValueError, match="processed data does not match the candles"):
+        nnm.BuildSamples("1h", types, 0, ["DHL"])
 
 
 def test_missing_model_is_named():
@@ -752,7 +762,8 @@ def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch):
     train_model = nnm.TrainModel
     monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
     monkeypatch.setattr(nnm, "minimumDays", 0)
-    dsh.DeleteLibrary_SQL("proc_Ord0_Data_15m_s")
+    for table in ("rawData_15m_s", "proc_Ord0_Data_15m_s"):
+        dsh.DeleteLibrary_SQL(table)
     failed = nnm.ReportModels({"first": ("15m", ["P0"], 0, "DP"), "second": ("1h", ["P0"], 0, "DP")})
     lines = capsys.readouterr().out.splitlines()
     assert "first : no valid samples, import more days" in lines
