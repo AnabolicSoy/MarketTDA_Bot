@@ -1,4 +1,5 @@
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -99,6 +100,37 @@ def open_times(interval, market="s"):
 def expected_times(interval, days, now=NOW):
     step = STEP[interval]
     return list(range((now // DAY - days) * DAY, now - step + 1, step))
+
+
+@pytest.fixture
+def folders(tmp_path):
+    """A copy of the program, so that the real database is never used, and the folder it is started from."""
+    program, elsewhere = tmp_path / "program", tmp_path / "elsewhere"
+    program.mkdir()
+    elsewhere.mkdir()
+    shutil.copy(dsh.__file__, program)
+    return program, elsewhere
+
+
+def run_script(path, program, cwd):
+    path.write_text("import dataSourceHandler")
+    env = dict(os.environ, PYTHONPATH=str(program))
+    subprocess.run([sys.executable, path], cwd=cwd, env=env, check=True, capture_output=True)
+
+
+def test_program_started_from_another_folder_uses_its_own_database(folders):
+    program, elsewhere = folders
+    run_script(program / "program.py", program, elsewhere)
+    assert os.listdir(program / "SQLite") == ["market.db"]
+    assert os.listdir(elsewhere) == []
+
+
+def test_script_of_another_folder_uses_the_current_one(folders):
+    # the tests and the trials depend on it to stay away from the real database
+    program, elsewhere = folders
+    run_script(elsewhere / "trial.py", program, elsewhere)
+    assert os.listdir(elsewhere / "SQLite") == ["market.db"]
+    assert not (program / "SQLite").exists()
 
 
 def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):

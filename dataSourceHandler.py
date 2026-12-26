@@ -12,9 +12,24 @@ import json
 
 import os 
 
+import sys
+
 import time
 
 
+# the programs use the database, the models and the charts of their own folder, wherever they are started from
+# the tests and other scripts that import this module keep the current folder, so they do not reach the real database
+
+def UseProgramFolder():
+
+    programFolder = os.path.dirname(os.path.abspath(__file__))
+    script = getattr(sys.modules['__main__'], '__file__', None)  # None in "python -c" and in the console
+
+    if script and os.path.dirname(os.path.abspath(script)) == programFolder:
+        os.chdir(programFolder)
+
+
+UseProgramFolder()
 
 baseAdress = os.getcwd()
 
