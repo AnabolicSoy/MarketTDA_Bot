@@ -161,6 +161,27 @@ def test_processing_shows_progress_with_the_buttons_disabled(oracle, monkeypatch
     assert oracle.lb_processedCount[2].text == " Processed Data : 288 candles (3.0 days) "
 
 
+def test_window_answers_between_the_slow_steps_of_the_processing(oracle, monkeypatch):
+    events = []
+
+    def record(target, name):
+        step = getattr(target, name)
+        monkeypatch.setattr(target, name, lambda *args: events.append(name) or step(*args))
+
+    for name in ("FirstOrderIndicators", "operatorAnalysis"):
+        record(oracle.dpm, name)
+    for name in ("ProcessNestedVertex", "ProcessTopology"):
+        record(oracle, name)
+    for interval, step in oracle.ZERO_ORDER_INDICATORS.items():
+        monkeypatch.setitem(oracle.ZERO_ORDER_INDICATORS, interval,
+                            lambda rawData, step=step: events.append("ZeroOrderIndicators") or step(rawData))
+    monkeypatch.setattr(oracle.rootUI, "update", lambda: events.append("update"))
+    oracle.ProcessAllData()
+    slow = [event for event in events if event != "update"]
+    assert len(slow) == 3 * 3 + 2
+    assert [(a, b) for a, b in zip(events, events[1:]) if "update" not in (a, b)] == []
+
+
 def test_failed_processing_leaves_the_window_usable(oracle, monkeypatch):
     def fail(rawData):
         raise ArithmeticError("bad candle")
@@ -415,6 +436,7 @@ def test_prediction_shows_its_progress_with_the_buttons_disabled(oracle, monkeyp
     seen = []
     monkeypatch.setattr(oracle.rootUI, "update", lambda: seen.append((prediction_texts(oracle, "15m")[1], button_states(oracle))))
     oracle.PredictCandle()
+    assert len(seen) == 4  # before each interval and at the end
     assert " Range : predicting... " in [text for text, _ in seen]
     assert all(states == ["disabled", "disabled"] for _, states in seen)
     assert button_states(oracle) == ["normal", "normal"]
