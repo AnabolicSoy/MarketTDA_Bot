@@ -531,11 +531,28 @@ def test_update_and_predict_without_internet_shows_no_old_prediction(oracle, mon
     assert button_states(oracle) == ["normal", "normal"]
 
 
-def test_prediction_without_any_candles_gives_the_reason(oracle):
+@pytest.mark.parametrize("name, missing", [
+    ("PredictCandle", "1h or 15m"), ("ProcessAllData", "1d or 1h or 15m"), ("DebugFunc_2", "1h"), ("DebugFunc_3", "1h")])
+def test_button_without_any_candles_gives_the_reason(oracle, name, missing):
     for interval in ("1d", "1h", "15m"):
         oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
-    with pytest.raises(ValueError, match="no candles"):
-        oracle.PredictCandle()
+    with pytest.raises(ValueError, match=f"no {missing} candles"):
+        getattr(oracle, name)()
+
+
+def test_processing_without_candles_leaves_no_old_results_and_the_window_usable(oracle):
+    oracle.ProcessAllData()
+    for interval in ("1d", "1h", "15m"):
+        oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
+    with pytest.raises(ValueError):
+        oracle.ProcessAllData()
+    assert [label.text for label in oracle.lb_processedCount] == [" Processed Data : 0 candles (0.0 days) "] * 3
+    assert button_states(oracle) == ["normal", "normal"]
+
+
+def test_first_debug_button_asks_for_the_processing_it_shows(oracle):
+    with pytest.raises(ValueError, match="Clear and Process Raw Data"):
+        oracle.DebugFunc_1()
 
 
 def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
@@ -569,11 +586,11 @@ def test_process_all_data_fills_every_table_and_replaces_what_was_there(oracle):
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")) == 60
 
 
-@pytest.mark.parametrize("imported", [[], ["1d"], ["1h"], ["15m"]])
+@pytest.mark.parametrize("imported", ["1d", "1h", "15m"])
 def test_processing_skips_the_intervals_without_candles(oracle, imported):
     # "Add Raw Data" can import a single interval
     for interval in ("1d", "1h", "15m"):
-        if interval not in imported:
+        if interval != imported:
             oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
     oracle.ProcessAllData()
     for interval in ("1d", "1h", "15m"):

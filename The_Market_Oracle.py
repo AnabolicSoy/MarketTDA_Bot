@@ -152,6 +152,12 @@ def OpenTimes(interval):
     return [ row[0] for row in dsh.GetDataArray_SQL(f"rawData_{interval}_s","openTime") ]
 
 
+def RequireCandles(intervals): # at least one of them has candles
+
+    if not any(len(OpenTimes(interval)) > 0 for interval in intervals):
+        raise ValueError(f"there are no {' or '.join(intervals)} candles, import data first")
+
+
 def ProcessNestedVertex():
 
     StoreColumns("nestedVertexComputation_1h_15min_s",dpm.nestedVertexComputation_1h_to_15m(
@@ -197,6 +203,8 @@ def ProcessAllData(keepTopology = False): # keepTopology : only compute the dist
         known = StoredTopology() if keepTopology else {}
 
         ClearProcessedData()
+
+        RequireCandles(INTERVALS)
 
         for interval in INTERVALS:
             ShowProgress(interval,"indicators")
@@ -275,10 +283,9 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     ClearPredictions() # an error must not leave the previous ones
 
-    intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
+    RequireCandles(['1h','15m']) # the ones that RANGE_MODELS uses
 
-    if len(intervals) == 0:
-        raise ValueError("there are no candles, import data first")
+    intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
 
     predictions = {}
 
@@ -362,6 +369,10 @@ def DebugFunc_1():
 
     # the values stored by the last Process Data, already matched by candle time
     stored = dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")
+
+    if len(stored) == 0:
+        raise ValueError("there are no processed 1h candles, press 'Clear and Process Raw Data'")
+
     retVal_1,retVal_2,deltaArray = np.array(stored,dtype = float).reshape(-1,3).T
     datalen = np.arange(len(retVal_1))
 
@@ -423,6 +434,8 @@ def DebugFunc_2():
 
        print(" === ZeroOrderIndicators_1h ")
 
+       RequireCandles(['1h'])
+
        # everything comes from the same candles, the processed tables can be older than the raw data
        rawData = dsh.GetDataArray_SQL_AllCols("rawData_1h_s")
 
@@ -478,6 +491,9 @@ def DebugFunc_2():
 def DebugFunc_3():
 
     print("---------------------------------------")
+
+    RequireCandles(['1h'])
+
     #testSet_X = [ 1,2,3,4,5,6,7,8,9,10]
 
     #testSet_Y = [ -0.2,0.1,-0.1,0.1,-0.1,0.1,0.1,-0.2,0.2,0.1 ]
