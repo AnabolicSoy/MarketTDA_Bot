@@ -9,6 +9,16 @@ import pytest
 from conftest import make_candles
 
 
+@pytest.fixture(autouse=True)
+def no_real_boxes(monkeypatch):
+    """A real box would wait for a click, and the tests would never end."""
+    def unexpected(title, message, **options):
+        pytest.fail(f"unexpected box: {message}")
+
+    monkeypatch.setattr(messagebox, "askyesno", unexpected)
+    monkeypatch.setattr(messagebox, "showerror", unexpected)
+
+
 class FakeDropdown:
     def __init__(self, value):
         self.value = value
