@@ -42,4 +42,11 @@ Other commands:
 | `python forwardTestModule.py` | Asks the same of candles that no backtest had used when the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
 | `pip install -r requirements-dev.txt` and `python -m pytest` | Runs the tests |
 
+The forward test needs the code as it was when its plan was fixed. This puts that code in a folder of its own, without
+touching this one:
+
+    git worktree add ../forward-test forward-test-plan
+    cd ../forward-test
+    python forwardTestModule.py
+
 `DESIGN_RESULTS.md` says what came out of each idea in the two designs.
