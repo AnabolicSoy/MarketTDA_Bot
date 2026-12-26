@@ -309,6 +309,9 @@ def test_new_model_does_not_replace_one_that_exists():
     create(neurons=(9,))
     assert nnm.ReadMetaData("m")["neuronStructure_Array"] == [4]
     assert nnm.PredictNextCandle("m") == before
+    os.remove("NN/m/modelData.keras")
+    create(neurons=(9,))
+    assert not os.path.exists("NN/m/modelData.keras")  # a new network does not fit the old normalization
 
 
 # ---- PredictNextCandle
@@ -417,6 +420,16 @@ def test_prediction_requires_a_trained_model():
         nnm.PredictNextCandle("m")
 
 
+def test_prediction_needs_the_past_candles_of_the_model():
+    fill("rawData_1h_s", numbered(4, 8))
+    fill("proc_Ord0_Data_1h_s", numbered(4, 10))
+    create(types=("R",), history=1)
+    nnm.TrainModel("m", 1, 32, 5)
+    fill("rawData_1h_s", numbered(1, 8))  # without this check it would be taken as its own past
+    with pytest.raises(ValueError, match="not enough candles"):
+        nnm.PredictNextCandle("m")
+
+
 def test_prediction_rejects_processed_data_older_than_the_candles():
     rows = predictable_candles(100)
     fill_processed(rows)
@@ -443,6 +456,16 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
     assert result["linear"]["mae"] < result["model"]["mae"] < result["noChange"]["mae"]
     assert result["model"]["direction"] > 85
     assert "formula" not in result  # it only predicts ranges
+
+
+def test_linear_regression_does_not_learn_from_the_test_part():
+    fill("proc_Ord0_Data_1h_s", predictable_candles(100))
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    y = saved()[1]
+    y[nnm.SplitByTime(len(y))[2]] += 50
+    np.save("NN/m/Output_Data", y)
+    assert nnm.EvaluateModel("m")["linear"]["mae"] == pytest.approx(50)
 
 
 def test_candles_that_did_not_move_do_not_count_in_the_direction():
