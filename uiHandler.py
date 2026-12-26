@@ -30,6 +30,12 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     root = ctk.CTk()
     root.report_callback_exception = showError
 
+    scale = root.winfo_screenwidth() / 1440
+
+    if scale < 1:   # the window can not be resized, a small screen would cut the last column
+        ctk.set_window_scaling(scale)   # the window takes a second to get its size after this
+        ctk.set_widget_scaling(scale)
+
     root.title("Market Oracle")
     root.geometry("1440x720") 
 

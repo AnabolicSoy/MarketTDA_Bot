@@ -218,6 +218,9 @@ def button_commands(oracle, monkeypatch):
         def __init__(self, *args, text=None, command=None, **kwargs):
             commands[text] = command
 
+        def winfo_screenwidth(self):
+            return 1920
+
         def __getattr__(self, name):
             return lambda *args, **kwargs: None
 
@@ -242,6 +245,16 @@ def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_comm
     assert button_commands["Predict Next Candle"] == "predict"
     assert button_commands["Update and Predict"] == "update and predict"
     assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 3, "15m": 2}
+
+
+@pytest.mark.parametrize("screen_width, expected", [(1920, []), (1440, []), (1080, [0.75, 0.75])])
+def test_window_shrinks_to_fit_a_small_screen(oracle, button_commands, monkeypatch, screen_width, expected):
+    scales = []
+    monkeypatch.setattr(oracle.uih.ctk.CTk, "winfo_screenwidth", lambda root: screen_width)
+    monkeypatch.setattr(oracle.uih.ctk, "set_window_scaling", scales.append)
+    monkeypatch.setattr(oracle.uih.ctk, "set_widget_scaling", scales.append)
+    oracle.uih.createUI(*[None] * 11)
+    assert scales == expected
 
 
 @pytest.fixture
