@@ -66,6 +66,20 @@ def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("rawData_1d_s")) == 60
 
 
+@pytest.mark.parametrize("amount, answer, asks, imports", [
+    ("50 days", False, True, False),
+    ("50 days", True, True, True),
+    ("60 days", False, False, True),  # as many as the stored ones, nothing is lost
+])
+def test_replacing_the_candles_by_fewer_days_asks_first(oracle, monkeypatch, amount, answer, asks, imports):
+    questions = []
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, question, **options: questions.append(question) or answer)
+    calls = record_calls(monkeypatch, oracle, "ImportRawData", amount)
+    oracle.ImportAllData()
+    assert questions == ["This replaces the 60 days of candles that are stored by the last 50 days. Continue?"] * asks
+    assert len(calls) == imports
+
+
 def run_import(oracle, monkeypatch, download):
     """Presses "Add Raw Data" with download in place of the real import."""
     monkeypatch.setattr(oracle.dsh, "UpdateRawData", lambda *args: download())

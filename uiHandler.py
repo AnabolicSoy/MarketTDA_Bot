@@ -18,6 +18,11 @@ def showError(errorType, error, trace): # Tk calls this when a button raises, by
     messagebox.showerror("Market Oracle", f"{errorType.__name__}: {error}")
 
 
+def confirm(question):
+
+    return messagebox.askyesno("Market Oracle", question, default = "no", icon = "warning")
+
+
 def setButtonState(root, state): # "normal" or "disabled"
 
     for widget in root.winfo_children():

@@ -88,6 +88,12 @@ def AddData():
 
 def ImportAllData():
 
+    days = SelectedDays()
+    storedDays = int(max( dsh.GetRawDataSummary(interval, True)['rawDays'] for interval in INTERVALS ))
+
+    if storedDays > days and not uih.confirm(f"This replaces the {storedDays} days of candles that are stored by the last {days} days. Continue?"):
+        return
+
     print("Import and Clear Data --- Start")
 
     RunImport(dsh.ImportRawData, INTERVALS)
