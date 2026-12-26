@@ -250,14 +250,42 @@ def RangeText(DHL,running = None): # DHL : None with too few candles , running :
     return f"{candleRange:.2f} % (80% : {low:.2f} to {high:.2f})"
 
 
-def ShowPrediction(interval,candle = "---",candleRange = "---",priceChange = "---"): # only 1h has a line for the price
+shownCandles = {}   # open time of the candle of each prediction in the window
+
+
+def CandleText(interval,openTime):
 
     start = "From" if interval == '1d' else "Candle"   # 1d : next 24 hours
 
-    texts = [ f" {start} : {candle} " , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
+    if openTime is None:
+        return f" {start} : --- "
+
+    closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old , or the prediction is on the screen for long
+
+    return f" {start} : {nnm.FormatTime(openTime)}{' (closed)' if closed else ''} "
+
+
+def ShowPrediction(interval,openTime = None,candleRange = "---",priceChange = "---"): # only 1h has a line for the price
+
+    shownCandles[interval] = openTime
+
+    texts = [ CandleText(interval,openTime) , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
 
     for label,text in zip(lb_prediction[interval],texts):
         label.configure(text = text)
+
+
+def ShowClosedCandles():
+
+    for interval,openTime in shownCandles.items():
+        lb_prediction[interval][0].configure(text = CandleText(interval,openTime))
+
+
+def KeepCandlesCurrent(): # while the window is open
+
+    ShowClosedCandles()
+
+    rootUI.after(5000,KeepCandlesCurrent)
 
 
 def ClearPredictions():
@@ -299,11 +327,7 @@ def PredictInterval(interval): # the texts of ShowPrediction
         priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
         running = nnm.PredictRunningHour(DHL)
 
-    openTime = nnm.NextOpenTime(candles)
-
-    closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
-
-    return nnm.FormatTime(openTime) + (" (closed)" if closed else "") , RangeText(DHL,running) , priceChange
+    return nnm.NextOpenTime(candles) , RangeText(DHL,running) , priceChange
 
 
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
@@ -578,6 +602,8 @@ if __name__ == "__main__":
     print(baseAdress)
 
     UpdateUI()
+
+    KeepCandlesCurrent()
 
     print("-- running UI main Loop --")
     rootUI.mainloop()

@@ -323,6 +323,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
+    assert any("KeepCandlesCurrent" in str(program["rootUI"].tk.call("after", "info", job))
+               for job in program["rootUI"].tk.splitlist(program["rootUI"].tk.call("after", "info")))
 
     buttons = {widget.cget("text").strip(): widget for widget in program["rootUI"].winfo_children()
                if isinstance(widget, oracle.uih.ctk.CTkButton)}
@@ -421,6 +423,39 @@ def test_candle_that_is_still_open_is_not_marked_as_closed(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
     assert "closed" not in prediction_texts(oracle)[0]
+
+
+def test_prediction_left_on_the_screen_is_marked_when_its_candle_closes(oracle, monkeypatch):
+    clock = [1_767_571_200 + 3600 + 60]  # 05/01/2026 01:01 UTC, in seconds
+
+    class Clock(oracle.datetime):
+        def timestamp(self):
+            return clock[0]
+
+        @classmethod
+        def now(cls):
+            return cls(2026, 1, 5)
+
+    monkeypatch.setattr(oracle, "datetime", Clock)
+    store_1h_candles(oracle, 1_767_571_200_000)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    before = prediction_texts(oracle)
+    clock[0] += 3600 - 61
+    oracle.ShowClosedCandles()
+    assert prediction_texts(oracle) == before
+    clock[0] += 1
+    oracle.ShowClosedCandles()
+    assert prediction_texts(oracle) == [" Candle : 2026-01-05 01:00 UTC (closed) "] + before[1:]
+    assert "closed" not in prediction_texts(oracle, "1d")[0]
+
+
+def test_nothing_is_marked_without_a_prediction(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    run_import(oracle, monkeypatch, lambda: None)
+    oracle.ShowClosedCandles()
+    assert_no_prediction(oracle)
 
 
 def test_prediction_disappears_when_the_data_changes(oracle, monkeypatch):
