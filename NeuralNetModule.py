@@ -217,7 +217,7 @@ def FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets):
     train,_,_ = SplitByTime(len(sampleIndex))
 
     if len(sampleIndex[train]) == 0:
-        raise ValueError("no valid samples")
+        raise ValueError("no valid samples, import more days")
 
     return cam.FitClusterSpaces( modelTimeInterval , sampleIndex[train][-1]+1 )
 
@@ -233,6 +233,9 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
 
     targets = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s' , ','.join(outputIndex_Array)) , dtype = float )
 
+    if len(targets) == 0:
+        raise ValueError("no valid samples, import more days")
+
     clusterSpaces = FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets) if 'C' in dataType_Array else None
 
     table = LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces)
@@ -243,7 +246,7 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     sampleIndex = ValidSampleIndex(table,targets,regressionMod)
 
     if len(sampleIndex) == 0:
-        raise ValueError("no valid samples")
+        raise ValueError("no valid samples, import more days")
 
     return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces,sampleIndex
 
@@ -257,6 +260,20 @@ def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     return InputStructure,OutputStructure,clusterSpaces
 
 
+# save writes the whole file at the path it receives
+# the file only gets its name when it is complete , closing the program in the middle never leaves half of it there
+
+def SaveWhole(path,save):
+
+    start,extension = os.path.splitext(path)
+    partPath = start + "_part" + extension
+
+    save(partPath)
+    os.replace(partPath,path)
+
+
+# the network is the last file to be written , a folder without it was interrupted and is filled again
+
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
 
     import keras
@@ -265,7 +282,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     
     print(" --- Create New Model --- ")
 
-    if os.path.exists(fileAdress + str(name)):
+    if any( os.path.exists( fileAdress + str(name) + file ) for file in ["/modelData.keras","/normalization.npz"] ):
         print(" Neural Net Name already exists")
         return 
 
@@ -297,7 +314,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
 
     modelFolderPath = fileAdress + str(name)
 
-    os.mkdir( modelFolderPath )
+    os.makedirs( modelFolderPath , exist_ok = True )
 
     with open( modelFolderPath + "/metaData.txt", "w") as f:
 
@@ -330,7 +347,7 @@ def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_
     if clusterSpaces is not None:
         cam.SaveClusterSpaces( modelFolderPath + "/clusters.npz" , clusterSpaces )
     
-    model.save( modelFolderPath + "/modelData.keras" )
+    SaveWhole( modelFolderPath + "/modelData.keras" , model.save )
 
 
 def ReadMetaData(name):
@@ -404,8 +421,8 @@ def TrainModel(name,maxCycles,batchSize,patience):
     history = model.fit( X[train] , Y[train] , validation_data = (X[validation],Y[validation]) ,
                          epochs = maxCycles , batch_size = batchSize , callbacks = [earlyStop] , verbose = 0 )
 
-    model.save(modelPath)
-    np.savez( fileAdress + str(name) + "/normalization.npz" , **norm )
+    SaveWhole( modelPath , model.save )
+    SaveWhole( fileAdress + str(name) + "/normalization.npz" , lambda path : np.savez(path,**norm) )
 
     return history.history
 
@@ -421,7 +438,7 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
 
     keras.utils.set_random_seed(0)
 
-    CreateNewModel(name,[10,10,10,10],'relu',interval,dataType_Array,regressionMod,[output],'adam','mae','0.001')     ## does nothing if the interrupted one is there
+    CreateNewModel(name,[10,10,10,10],'relu',interval,dataType_Array,regressionMod,[output],'adam','mae','0.001')     ## does nothing if the network of the interrupted one is there
     TrainModel(name,200,256,8)
 
 
@@ -500,15 +517,18 @@ def PredictNextCandle(name):
 
     clusterSpaces = cam.LoadClusterSpaces( fileAdress + str(name) + "/clusters.npz" ) if 'C' in metaData['dataType_Array'] else None
 
-    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces )
-
     candleCount = len( dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'close' ) )
+
+    if candleCount <= metaData['regressionMod']:
+        raise ValueError("not enough candles, import more days")
+
+    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces )
 
     if len(table) != candleCount:     ## otherwise an old candle would be taken as the latest one
         raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
 
-    if len(table) <= metaData['regressionMod']:
-        raise ValueError("not enough candles")
+    if np.isnan(table).all(axis=0).any():     ## an input without a value in any candle , as a mean of 168 candles when there are fewer
+        raise ValueError("not enough candles, import more days")
 
     inputRow = BuildInputRow( table , len(table)-1 , metaData['regressionMod'] )
 

@@ -137,10 +137,15 @@ def test_sample_with_an_invalid_output_is_skipped():
     assert nnm.ValidSampleIndex(table, outputs, 1).tolist() == [1, 3, 4, 5, 6]
 
 
-@pytest.mark.parametrize("types", [("P0",), ("P0", "C")])
-def test_model_needs_at_least_one_valid_sample(types):
+@pytest.mark.parametrize("types", [("P0",), ("P0", "C"), ("V", "T")])
+@pytest.mark.parametrize("count", [0, 1])
+def test_model_needs_at_least_one_valid_sample(types, count):
     fill("proc_Ord0_Data_1h_s", numbered(1, 10))
-    with pytest.raises(ValueError, match="no valid samples"):
+    fill("rawData_1h_s", [[1] * 7 + [0]])
+    if count == 0:
+        dsh.DeleteLibrary_SQL("proc_Ord0_Data_1h_s")
+        dsh.DeleteLibrary_SQL("rawData_1h_s")
+    with pytest.raises(ValueError, match="no valid samples, import more days"):
         create(types=types)
 
 
@@ -241,6 +246,49 @@ def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
     assert trained == ([] if before == "trained" else ["m"])
 
 
+@pytest.mark.parametrize("stopped", ["Output_Data", "Input_Data", "Current_Data", "modelData", "trained modelData", "normalization"])
+def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stopped, monkeypatch):
+    """Closed in the middle of any file, the program leaves half of it. The next run has to end with a trained model."""
+    fill_processed(predictable_candles(100))
+    file, skip = stopped.split()[-1], stopped.startswith("trained")
+
+    def stop_at(save, place):
+        def write(*args, **kwargs):
+            nonlocal skip
+            path = str(args[place])
+            if file not in path:
+                return save(*args, **kwargs)
+            if skip:
+                skip = False
+                return save(*args, **kwargs)
+            with open(path, "wb") as f:
+                f.write(b"half")
+            raise KeyboardInterrupt
+        return write
+
+    train_model = nnm.TrainModel
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))  # the length does not matter here
+    train = lambda: nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
+    with monkeypatch.context() as patch:
+        patch.setattr(np, "save", stop_at(np.save, 0))
+        patch.setattr(np, "savez", stop_at(np.savez, 0))
+        patch.setattr(keras.Sequential, "save", stop_at(keras.Sequential.save, 1))
+        with pytest.raises(KeyboardInterrupt):
+            train()
+    train()
+    assert np.isfinite(nnm.PredictNextCandle("m")["DP"])
+
+
+def test_new_model_does_not_replace_one_that_exists():
+    fill_processed(predictable_candles(100))
+    create()
+    nnm.TrainModel("m", 1, 32, 5)
+    before = nnm.PredictNextCandle("m")
+    create(neurons=(9,))
+    assert nnm.ReadMetaData("m")["neuronStructure_Array"] == [4]
+    assert nnm.PredictNextCandle("m") == before
+
+
 # ---- PredictNextCandle
 
 def test_prediction_uses_the_latest_candles_in_original_units():
@@ -308,6 +356,19 @@ def test_prediction_rejects_invalid_latest_candle():
     rows[-1][0] = None
     fill_processed(rows)
     with pytest.raises(ValueError):
+        nnm.PredictNextCandle("m")
+
+
+@pytest.mark.parametrize("count, message", [(100, "not enough candles, import more days"), (200, "invalid values")])
+def test_prediction_says_when_more_candles_are_needed(count, message):
+    """The longest mean of the V input needs 168 candles: with fewer, none of the candles is wrong."""
+    ranges_by_hour(300)
+    create(types=("V", "T"), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 32, 5)
+    ranges_by_hour(count)
+    if count == 200:
+        dsh.cursor.execute("UPDATE proc_Ord0_Data_1h_s SET DHL = NULL WHERE rowid = (SELECT max(rowid) FROM proc_Ord0_Data_1h_s)")
+    with pytest.raises(ValueError, match=message):
         nnm.PredictNextCandle("m")
 
 
