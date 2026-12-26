@@ -685,6 +685,9 @@ def test_funding_history_shorter_than_a_week_has_no_weekly_mean():
     funding = [(MONDAY, 0.5), (MONDAY + EIGHT_HOURS, 0.25)]
     table = bt.inputTable(rows, "1h", ("F",), funding=funding)
     np.testing.assert_allclose(table[-1], [0.25, np.nan, np.nan])
+    funding.append((MONDAY + 2 * EIGHT_HOURS, 0.75))  # exactly a day of them: its mean uses all three
+    table = bt.inputTable(rows, "1h", ("F",), funding=funding)
+    np.testing.assert_allclose(table[-1], [0.75, 0.5, np.nan])
 
 
 def candlesFromChanges(changes, seed=0):
