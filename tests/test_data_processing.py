@@ -1,4 +1,5 @@
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -485,7 +486,8 @@ def test_correlations_do_not_depend_on_stale_processed_data(oracle, capsys):
 # rows : of the smallest table that the function reads completely
 @pytest.mark.parametrize("name, rows", [("ProcessAllData", 240), ("PrintRawData", 60), ("PrintProcData", 60),
                                         ("DebugFunc_1", 60)])
-def test_output_does_not_dump_the_data(oracle, capsys, name, rows):
+def test_output_does_not_dump_the_data(oracle, monkeypatch, capsys, name, rows):
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", SimpleNamespace(get=lambda: "all"), raising=False)
     if name != "ProcessAllData":
         oracle.ProcessAllData()
         capsys.readouterr()
