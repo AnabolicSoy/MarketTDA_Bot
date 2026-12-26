@@ -406,6 +406,24 @@ def test_prediction_says_when_more_candles_are_needed(count, message):
         nnm.PredictNextCandle("m")
 
 
+@pytest.mark.parametrize("quarters", [0, 299 * 4])
+def test_prediction_says_when_the_15m_candles_are_missing(quarters):
+    """As after an update of the 1h candles only: there are enough of them, and none is wrong."""
+    def store_quarters(count):
+        dsh.DeleteLibrary_SQL("rawData_15m_s")
+        if count > 0:
+            fill("rawData_15m_s", [[1, 101, 100, 1, 1, 1, 1, i * 900_000] for i in range(count)])
+
+    ranges_by_hour(300)
+    store_quarters(300 * 4)
+    create(types=("V", "Q", "T"), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 32, 5)
+    assert "DHL" in nnm.PredictNextCandle("m")
+    store_quarters(quarters)
+    with pytest.raises(ValueError, match="last 168 hours have no 15m candles, import them too"):
+        nnm.PredictNextCandle("m")
+
+
 def test_predicted_range_is_never_negative(monkeypatch):
     fill_processed(predictable_candles(100))
     create(outputs=("DHL", "DP"))

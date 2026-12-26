@@ -526,12 +526,16 @@ def PredictNextCandle(name):
     if len(table) != candleCount:     ## otherwise an old candle would be taken as the latest one
         raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
 
-    if np.isnan(table).all(axis=0).any():     ## an input without a value in any candle , as a mean of 168 candles when there are fewer
-        raise ValueError("not enough candles, import more days")
-
     inputRow = BuildInputRow( table , len(table)-1 , metaData['regressionMod'] )
 
     if not np.isfinite(inputRow).all():
+
+        if 'Q' in metaData['dataType_Array'] and np.isfinite( LoadRangeTable(metaData['modelTimeInerval'])[-1] ).all():     ## the 1h candles are enough
+            raise ValueError(f"some of the last {max(rangeWindows)} hours have no 15m candles, import them too")
+
+        if np.isnan(table).all(axis=0).any():     ## an input without a value in any candle , as a mean of 168 candles when there are fewer
+            raise ValueError("not enough candles, import more days")
+
         raise ValueError("latest candles have invalid values")
 
     prediction = PredictSamples( name , inputRow.reshape(1,-1) )[0]
