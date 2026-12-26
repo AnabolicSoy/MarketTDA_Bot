@@ -5,6 +5,7 @@ import time
 import tkinter
 from tkinter import messagebox
 
+import numpy as np
 import pytest
 
 from conftest import make_candles
@@ -533,6 +534,17 @@ def test_prediction_left_on_the_screen_is_marked_when_its_candle_closes(oracle, 
     assert "closed" not in prediction_texts(oracle, "1d")[0]
 
 
+def test_the_marks_are_kept_current_while_the_window_is_open(oracle, monkeypatch):
+    store_1h_candles(oracle, 1_767_571_200_000)  # 05/01/2026 00:00 UTC, so the next one is over
+    oracle.ShowPrediction("1h", 1_767_571_200_000 + HOUR)
+    oracle.lb_prediction["1h"][0].text = "old"
+    planned = []
+    monkeypatch.setattr(oracle.rootUI, "after", lambda wait, function: planned.append((wait, function)), raising=False)
+    oracle.KeepCandlesCurrent()
+    assert prediction_texts(oracle)[0] == " Candle : 2026-01-05 01:00 UTC (closed) "
+    assert planned == [(5000, oracle.KeepCandlesCurrent)]
+
+
 def test_nothing_is_marked_without_a_prediction(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
@@ -876,15 +888,21 @@ def test_debug_buttons_run(oracle, name):
     getattr(oracle, name)()
 
 
-@pytest.mark.parametrize("name, titles", [
-    ("DebugFunc_1", ["distance from the 1h candle to its 15m candles", "distance between the 15m candles"]),
-    ("DebugFunc_3", ["close", "volume", "taker buy volume", "trade count"]),
+@pytest.mark.parametrize("name, titles, table, columns", [
+    ("DebugFunc_1", ["distance from the 1h candle to its 15m candles", "distance between the 15m candles"],
+     "nestedVertexComputation_1h_15min_s", "VTM,VTV"),
+    ("DebugFunc_3", ["close", "volume", "taker buy volume", "trade count"],
+     "secondOrderDelta_1h_s", "close_SOD,volume_SOD,makerVolume_SOD,tradeCount_SOD"),
 ])
-def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, titles):
+def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, titles, table, columns):
     oracle.ProcessAllData()
     figures = []
     monkeypatch.setattr(oracle.plt, "show", lambda: figures.append(oracle.plt.gcf()))
     getattr(oracle, name)()
     assert [ax.get_title() for ax in figures[0].axes] == titles
     assert figures[0].axes[-1].get_xlabel() == "1h candle, oldest first"
+    for ax, stored in zip(figures[0].axes, np.array(oracle.dsh.GetDataArray_SQL(table, columns), dtype=float).T):
+        shown = ax.lines[0].get_ydata() if ax.lines else np.ma.filled(ax.collections[0].get_offsets(), np.nan)[:, 1]
+        np.testing.assert_allclose(shown, stored[-len(shown):])
+        assert len(shown) >= len(stored) - 1  # the chart of the changes leaves the first candle out
     oracle.plt.close(figures[0])
