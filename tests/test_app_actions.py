@@ -333,6 +333,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
+    captions = texts(widget for widget in program["rootUI"].winfo_children() if isinstance(widget, oracle.uih.ctk.CTkLabel))
+    assert "interval of Add Raw Data and Print Meta Data" in captions and "days to download" in captions
     assert any("KeepCandlesCurrent" in str(program["rootUI"].tk.call("after", "info", job))
                for job in program["rootUI"].tk.splitlist(program["rootUI"].tk.call("after", "info")))
 
