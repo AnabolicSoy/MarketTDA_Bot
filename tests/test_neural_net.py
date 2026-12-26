@@ -504,6 +504,16 @@ def test_formula_is_empty_without_enough_candles(count):
     assert formula_score(saved()[1][:, 0]) is None
 
 
+@pytest.mark.parametrize("invalid, empty", [(slice(0, 0), False), (slice(0, 66), False), (slice(0, 67), True), (slice(90, 91), True)],
+                         ids=["all valid", "4 to fit", "3 to fit", "one of the test part"])
+def test_formula_needs_more_candles_than_inputs_and_a_whole_test_part(invalid, empty):
+    x = np.random.default_rng(0).normal(size=(100, 3))  # the first 70 are the training part
+    x[invalid, 1] = np.nan
+    os.mkdir("NN/m")
+    np.save("NN/m/Formula_Data", x)
+    assert (nnm.EvaluateFormula("m", np.arange(100.0), np.zeros(100)) is None) == empty
+
+
 def test_formula_is_empty_without_its_array():
     ranges_by_hour()
     create(outputs=("DHL",))
