@@ -62,6 +62,10 @@ MIN_BLOCK = 50    # candles
 MIN_TRADES = 30   # below this, a good result is indistinguishable from luck
 
 
+class CannotRun(ValueError):
+    """The candles or the settings do not allow a backtest, the message says why."""
+
+
 @dataclass
 class Settings:
     interval: str = "1h"
@@ -116,8 +120,8 @@ def fetchFundingRates(startTime, endTime):
     """(time, rate) of each funding settlement of the BTCUSDT perpetual future, oldest first."""
     rates = []
     while startTime <= endTime:
-        page = dsh.GetBinance("/fundingRate", {"symbol": "BTCUSDT", "startTime": startTime, "endTime": endTime,
-                                               "limit": dsh.PAGE_LIMIT}, False)  # public futures data
+        page = dsh.GetBinancePatiently("/fundingRate", {"symbol": "BTCUSDT", "startTime": startTime, "endTime": endTime,
+                                                        "limit": dsh.PAGE_LIMIT}, False, lambda: None)  # public futures data
         rates += [(record["fundingTime"], float(record["fundingRate"])) for record in page]
         if len(page) < dsh.PAGE_LIMIT:
             break
@@ -132,7 +136,7 @@ def fundingTable(rows, interval, funding):
     times = np.array([time for time, _ in funding], np.int64)
     closeTimes = np.array([row[7] for row in rows], np.int64) + DAY_MS // CANDLES_PER_DAY[interval]
     if closeTimes[-1] - times[-1] > DAY_MS:
-        raise ValueError("The funding rates end before the candles do")
+        raise CannotRun("The funding rates end before the candles do")
 
     sums = np.concatenate([[0], np.cumsum([rate for _, rate in funding])])
     known = np.searchsorted(times, closeTimes)  # number of settlements before each close
@@ -167,7 +171,7 @@ def inputTable(rows, interval, inputs, periodRows=None, funding=None):
 
 def buildSamples(rows, interval, inputs=Settings.inputs, periodRows=None, horizon=1, funding=None):
     if horizon < 1:
-        raise ValueError(f"The horizon must be at least 1 candle, not {horizon}")
+        raise CannotRun(f"The horizon must be at least 1 candle, not {horizon}")
     table = inputTable(rows, interval, inputs, periodRows, funding)
 
     # Starts once every column has had a value. secondOrderDelta needs three candles.
@@ -175,7 +179,7 @@ def buildSamples(rows, interval, inputs=Settings.inputs, periodRows=None, horizo
     start = max(2, int(hasValue.argmax(axis=0).max()))
     count = len(rows) - start - 1 - horizon
     if not hasValue.any(axis=0).all() or count <= 0:
-        raise ValueError(f"Not enough data: {len(rows)} candles do not give a value to every input")
+        raise CannotRun(f"Not enough data: {len(rows)} candles do not give a value to every input")
 
     close = np.array([float(row[3]) for row in rows])
     features = np.hstack([table[start + 1:], table[start:-1]])[:count]
@@ -190,8 +194,8 @@ def walkForwardWindows(sampleCount, trainBlocks, testBlocks):
     """(train start, test start, test end) of each window; together they test every block once."""
     block = sampleCount // (trainBlocks + testBlocks)
     if block < MIN_BLOCK:
-        raise ValueError(f"Not enough data: {sampleCount} usable candles, "
-                         f"at least {MIN_BLOCK * (trainBlocks + testBlocks)} are needed")
+        raise CannotRun(f"Not enough data: {sampleCount} usable candles, "
+                        f"at least {MIN_BLOCK * (trainBlocks + testBlocks)} are needed")
 
     firstTest = sampleCount - testBlocks * block
     return [(start - trainBlocks * block, start, start + block)
@@ -206,7 +210,7 @@ def walkForwardPredict(samples, windows, fitPredict, horizon=1):
     """
     longest = windows[0][1] - windows[0][0] - MIN_BLOCK + 1  # leaves MIN_BLOCK samples to train with
     if not 1 <= horizon <= longest:
-        raise ValueError(f"The horizon must be between 1 and {longest} candles, not {horizon}")
+        raise CannotRun(f"The horizon must be between 1 and {longest} candles, not {horizon}")
 
     return np.concatenate([
         fitPredict(samples.features[trainStart:testStart - horizon + 1],
@@ -389,11 +393,19 @@ def compareWithRandom(equity, randomEquity, randomRuns):
     }
 
 
+def correlation(predicted, targets):
+    if np.ptp(predicted) == 0 or np.ptp(targets) == 0:  # a constant has none
+        return np.nan
+    return np.corrcoef(predicted, targets)[0, 1]
+
+
 def correlationNoise(predicted, targets, horizon):
     """Twice the standard error of the correlation of unrelated series: 2 / sqrt(n), corrected for two things.
 
     Volatile hours make both the predictions and the returns larger, and targets over several candles overlap.
     """
+    if np.ptp(predicted) == 0 or np.ptp(targets) == 0:  # a constant has no correlation
+        return np.nan
     products = ((predicted - predicted.mean()) / predicted.std()) * ((targets - targets.mean()) / targets.std())
     own = (products ** 2).sum()
     overlap = 2 * sum((products[lag:] * products[:-lag]).sum() for lag in range(1, horizon))
@@ -423,7 +435,7 @@ def runWindows(rows, samples, windows, settings, networks):
             **compareWithRandom(metrics["equity"], randomEquity, settings.randomRuns),
             "predictions": predicted,
             "positions": positions,
-            "correlation": np.corrcoef(predicted, targets)[0, 1],
+            "correlation": correlation(predicted, targets),
             "noise": correlationNoise(predicted, targets, settings.horizon),
         })
 
@@ -503,8 +515,9 @@ def printReport(result, settings):
     printRow("Median", medians(runs))
     printRow("Buy and hold", buyAndHold)
 
-    noise = np.nanmedian([run["noise"] for run in runs])  # a network that always says the same has none
-    print(f"\nCorrelation is between predicted and real returns; within +-{noise:.3f} it is just noise")
+    noises = [run["noise"] for run in runs if not np.isnan(run["noise"])]  # a network that always says the same has none
+    print("\nCorrelation is between predicted and real returns; "
+          + (f"within +-{np.median(noises):.3f} it is just noise" if noises else "every network always predicts the same, so there is none"))
     hasSignal, reasons = verdict(runs, buyAndHold)
     print("Verdict: signal worth pursuing" if hasSignal else "Verdict: no usable signal, " + "; ".join(reasons))
 
@@ -551,14 +564,39 @@ def storedCandles(interval):
     return rows
 
 
+def countOption(text):
+    count = int(text)
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {count}")
+    return count
+
+
+def feeOption(text):
+    fee = float(text)
+    if not 0 <= fee < 1:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 1, 0.001 is 0.1%, not {text}")
+    return fee
+
+
+def inputsOption(text):
+    names = tuple(text.split(","))
+    unknown = [name for name in names if name not in INPUT_TYPES]
+    if unknown:
+        raise argparse.ArgumentTypeError(f"not available: {', '.join(unknown)}; choose from {', '.join(INPUT_TYPES)}")
+    repeated = [name for name in INPUT_TYPES if names.count(name) > 1]
+    if repeated:
+        raise argparse.ArgumentTypeError(f"repeated: {', '.join(repeated)}")
+    return names
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Backtest of the neural network on stored candles")
     parser.add_argument("--interval", choices=CANDLES_PER_DAY, default=Settings.interval)
-    parser.add_argument("--inputs", type=lambda names: tuple(names.split(",")), default=Settings.inputs,
+    parser.add_argument("--inputs", type=inputsOption, default=Settings.inputs,
                         help=f"comma separated, from {', '.join(INPUT_TYPES)}")
-    parser.add_argument("--horizon", type=int, default=Settings.horizon, help="candles ahead that are predicted")
-    parser.add_argument("--fee", type=float, default=Settings.fee, help="per side, 0.001 = 0.1%%")
-    parser.add_argument("--seeds", type=int, default=Settings.seeds)
+    parser.add_argument("--horizon", type=countOption, default=Settings.horizon, help="candles ahead that are predicted")
+    parser.add_argument("--fee", type=feeOption, default=Settings.fee, help="per side, 0.001 = 0.1%%")
+    parser.add_argument("--seeds", type=countOption, default=Settings.seeds)
     settings = Settings(**vars(parser.parse_args(arguments)))
 
     periodRows = None
@@ -568,9 +606,15 @@ def main(arguments=None):
     funding = None
     if "F" in settings.inputs:
         lastClose = rows[-1][7] + DAY_MS // CANDLES_PER_DAY[settings.interval]
-        funding = fetchFundingRates(rows[0][7] - FUNDING_LEAD, lastClose)
+        try:
+            funding = fetchFundingRates(rows[0][7] - FUNDING_LEAD, lastClose)
+        except dsh.req.RequestException as error:
+            raise SystemExit(f"The funding rates could not be downloaded: {error}")
         print(f"Funding rates downloaded: {len(funding)}")
-    result = runBacktest(rows, settings, periodRows, funding)
+    try:
+        result = runBacktest(rows, settings, periodRows, funding)
+    except CannotRun as error:
+        raise SystemExit(str(error))
     printReport(result, settings)
 
     os.makedirs("Img", exist_ok=True)

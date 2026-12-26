@@ -448,6 +448,20 @@ def test_a_network_that_always_says_the_same_does_not_hide_the_margin_of_the_oth
     assert f"within +-{result['runs'][1]['noise']:.3f} it is just noise" in capsys.readouterr().out
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_report_when_every_network_always_says_the_same(monkeypatch, capsys):
+    class Silent(UntrainedNetworks):
+        def fitPredict(self, trainX, trainY, testX):
+            return np.zeros((self.seeds, len(testX)))
+
+    monkeypatch.setattr(bt, "SeedNetworks", Silent)
+    settings = bt.Settings(**QUICK)
+    bt.printReport(bt.runBacktest(candles(620), settings), settings)
+    out = capsys.readouterr().out
+    assert "always predicts the same" in out
+    assert "Verdict: no usable signal, 0 trades" in out
+
+
 @pytest.mark.parametrize("change, expected", [
     ({}, True),
     ({"netReturn": -0.01}, False),
@@ -507,6 +521,27 @@ def test_command_line_says_which_candles_are_missing(monkeypatch, missing, input
                         lambda table: [] if table == f"rawData_{missing}_s" else candles(700))
     with pytest.raises(SystemExit, match=f"no {missing} candles"):
         bt.main(["--inputs", inputs])
+
+
+@pytest.mark.parametrize("option, value, message", [
+    ("--fee", "1", "between 0 and 1"), ("--fee", "-0.1", "between 0 and 1"), ("--fee", "nan", "between 0 and 1"),
+    ("--seeds", "0", "at least 1"), ("--horizon", "0", "at least 1"),
+    ("--inputs", "P0,XX", "not available: XX"), ("--inputs", "P0,,S", "not available"), ("--inputs", "P0,S,P0", "repeated: P0"),
+])
+def test_command_line_explains_a_wrong_option_before_reading_candles(monkeypatch, capsys, option, value, message):
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: pytest.fail("candles were read"))
+    with pytest.raises(SystemExit):
+        bt.main([f"{option}={value}"])
+    error = capsys.readouterr().err
+    assert option in error and message in error
+
+
+@pytest.mark.parametrize("count, horizon, message", [(400, 1, "at least 600"), (900, 200, "between 1 and"), (3, 1, "do not give a value")])
+def test_command_line_explains_when_the_candles_are_too_few(monkeypatch, count, horizon, message):
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: candles(count))
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+    with pytest.raises(SystemExit, match=message):
+        bt.main(["--horizon", str(horizon)])
 
 
 def test_command_line_reports_every_seed_and_saves_the_chart(monkeypatch, capsys):
@@ -619,6 +654,30 @@ def test_command_line_downloads_the_funding_for_the_f_input(monkeypatch, capsys)
     assert asked == [(MONDAY - 8 * bt.DAY_MS, rows[-1][7] + HOUR_MS)]
     assert "inputs P0+S+F" in out
     assert os.path.getsize("Img/backtest_1h_P0-S-F_h1.png") > 1000
+
+
+def test_funding_download_goes_on_after_a_passing_failure(monkeypatch):
+    answers = [bt.dsh.req.ConnectionError("cut"), FakeResponse([{"fundingTime": 5, "fundingRate": "0.5"}])]
+
+    def request(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(bt.dsh.req.Session, "request", request)
+    monkeypatch.setattr(bt.dsh.time, "sleep", lambda seconds: None)
+    assert bt.fetchFundingRates(0, 10) == [(5, 0.5)]
+
+
+def test_command_line_explains_a_failed_funding_download(monkeypatch):
+    def fail(startTime, endTime):
+        raise bt.dsh.req.ConnectionError("no network")
+
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: candles(700))
+    monkeypatch.setattr(bt, "fetchFundingRates", fail)
+    with pytest.raises(SystemExit, match="could not be downloaded: no network"):
+        bt.main(["--inputs", "P0,F"])
 
 
 def test_funding_history_shorter_than_a_week_has_no_weekly_mean():
