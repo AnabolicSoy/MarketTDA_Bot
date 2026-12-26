@@ -76,7 +76,7 @@ def test_every_candle_from_the_start_is_traded_by_networks_that_only_saw_earlier
 
 def test_the_equity_starts_at_the_close_before_the_first_traded_candle(plan):
     rows = candles(900)
-    result = fwd.tradePair(rows, fwd.newNetworks(rows))
+    result = fwd.tradePair(rows, UntrainedNetworks(28, fwd.SETTINGS))
     assert result["dates"][0] == np.datetime64(fwd.START, "ms")
     assert result["dates"][-1] == np.datetime64(900 * HOUR_MS, "ms")
     close = closes(rows)
@@ -235,7 +235,8 @@ def market(plan, monkeypatch):
     return state
 
 
-def test_before_the_end_there_are_numbers_but_no_verdict(market, capsys):
+def test_before_the_end_there_are_numbers_but_no_verdict(market, monkeypatch, capsys):
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
     market["now"] = 1000 * HOUR_MS + 1234  # candle 1000 is still open
     fwd.main()
     out = capsys.readouterr().out
@@ -260,6 +261,7 @@ def test_after_the_end_there_is_one_verdict_and_later_candles_do_not_count(marke
 
 
 def test_the_report_shows_the_numbers_of_each_pair_and_of_all_together(market, monkeypatch, capsys):
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
     market["now"] = fwd.END  # the last candle has just closed
     shown, report = [], fwd.printReport
     monkeypatch.setattr(fwd, "printReport", lambda *given, **options: shown.append(given) or report(*given, **options))
