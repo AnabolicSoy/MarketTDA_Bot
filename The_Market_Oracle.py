@@ -32,6 +32,13 @@ def SelectedDays(): # chosen from the list or written
     return int(days)
 
 
+def SelectedIntervals():
+
+    interval = str(dropdown_TimeInterval.get())
+
+    return INTERVALS if interval == "all" else [interval]
+
+
 @contextmanager
 def LongJob(): # gives a function to call often during the job, so that the window answers. The buttons are disabled
 
@@ -81,9 +88,7 @@ def AddData():
     
     print("Add Data --- Start")
     
-    interval = str(dropdown_TimeInterval.get())
-
-    RunImport(dsh.UpdateRawData, INTERVALS if interval == "all" else [interval])
+    RunImport(dsh.UpdateRawData, SelectedIntervals())
     
     print("Add Data --- End") #Add Data
 
@@ -374,34 +379,31 @@ def UpdateAndPredict(): # the last closed candles of every interval , their proc
     PredictCandle()
 
 
+def PrintSizes(tableName): # tableName : without the interval
+
+    for interval in SelectedIntervals():
+
+        data = dsh.GetDataArray_SQL_AllCols(f"{tableName}_{interval}_s")
+
+        if len(data) == 0:
+            print(f"{interval} :  No Data")
+        else:
+            print(f"{interval} :  Data rows : {len(data)} ||  data cols : {len(data[0])}")
+
+
 def PrintProcData():
 
-    data = dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s")
-
-    if len(data) == 0:
-        print(" No Data")
-    else:
-        print(" Data rows : " + str(len(data)) + " ||  data cols : " + str(len(data[0])) ) # Print Proc Data
-
+    PrintSizes("proc_Ord0_Data") # Print Proc Data
 
 
 def PrintRawData():
 
-    data = dsh.GetDataArray_SQL_AllCols("rawData_1d_s")
-
-    if len(data) == 0:
-        print(" No Data ")
-    else:
-        print(" Data rows : " + str(len(data)) + " ||  data cols : " + str(len(data[0])) ) # Print Raw Data
+    PrintSizes("rawData") # Print Raw Data
 
 
+def PrintMetaData():
 
-
-def PrintMetaData(): # of the chosen interval , or of all
-
-    chosen = dropdown_TimeInterval.get()
-
-    for interval in INTERVALS if chosen == "all" else [chosen]:
+    for interval in SelectedIntervals():
 
         first,last = dsh.StoredBounds(f"rawData_{interval}_s")
 

@@ -334,7 +334,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
     captions = texts(widget for widget in program["rootUI"].winfo_children() if isinstance(widget, oracle.uih.ctk.CTkLabel))
-    assert "interval of Add Raw Data and Print Meta Data" in captions and "days to download" in captions
+    assert "interval to add or print" in captions and "days to download" in captions
     assert any("KeepCandlesCurrent" in str(program["rootUI"].tk.call("after", "info", job))
                for job in program["rootUI"].tk.splitlist(program["rootUI"].tk.call("after", "info")))
 
@@ -759,23 +759,26 @@ def test_processing_skips_the_intervals_without_candles(oracle, imported):
             assert len(oracle.dsh.GetDataArray_SQL_AllCols(f"{table}_{interval}_s")) == candles
 
 
-def test_print_raw_data(oracle, capsys):
-    oracle.PrintRawData()
-    assert "Data rows : 60" in capsys.readouterr().out
+def printed(oracle, monkeypatch, capsys, name, interval):
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown(interval), raising=False)
+    capsys.readouterr()
+    getattr(oracle, name)()
+    return [line for line in capsys.readouterr().out.splitlines() if "Get Data" not in line]
 
 
-def test_print_processed_data(oracle, capsys):
+@pytest.mark.parametrize("name, columns", [("PrintRawData", (8, 8, 8)), ("PrintProcData", (16, 10, 8))])
+def test_print_buttons_describe_the_chosen_interval(oracle, monkeypatch, capsys, name, columns):
     oracle.ProcessAllData()
-    oracle.PrintProcData()
-    assert "Data rows : 60" in capsys.readouterr().out
+    lines = [f"{interval} :  Data rows : {rows} ||  data cols : {count}"
+             for interval, rows, count in zip(("1d", "1h", "15m"), (60, 60, 240), columns)]
+    assert printed(oracle, monkeypatch, capsys, name, "all") == lines
+    assert printed(oracle, monkeypatch, capsys, name, "15m") == lines[2:]
 
 
 @pytest.mark.parametrize("name", ["PrintRawData", "PrintProcData"])
-def test_printing_without_candles_says_so(oracle, capsys, name):
+def test_printing_without_candles_says_so(oracle, monkeypatch, capsys, name):
     oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")
-    capsys.readouterr()
-    getattr(oracle, name)()
-    assert capsys.readouterr().out.splitlines()[-1].strip() == "No Data"
+    assert printed(oracle, monkeypatch, capsys, name, "1d") == ["1d :  No Data"]
 
 
 def test_print_meta_data_describes_the_chosen_interval(oracle, monkeypatch, capsys):

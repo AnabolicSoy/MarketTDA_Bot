@@ -170,7 +170,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     dropdown_dataAmount = ctk.CTkComboBox(root, values = options2 , width = 160 ,height = 32)
     dropdown_dataAmount.place(relx = 0.05,rely = 0.3)
 
-    for text,rely in [("interval of Add Raw Data and Print Meta Data",0.25),("days to download",0.3)]:
+    for text,rely in [("interval to add or print",0.25),("days to download",0.3)]:
         ctk.CTkLabel(root, text = text , height = 32).place(relx = 0.17,rely = rely)
 
     root.resizable(False, False)
