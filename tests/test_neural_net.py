@@ -239,6 +239,7 @@ def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
         create()
     if before == "trained":
         nnm.TrainModel("m", 1, 32, 5)
+    monkeypatch.setattr(nnm, "minimumDays", 0)
     trained = []
     monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: trained.append(name))
     nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
@@ -250,6 +251,7 @@ def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
 def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stopped, monkeypatch):
     """Closed in the middle of any file, the program leaves half of it. The next run has to end with a trained model."""
     fill_processed(predictable_candles(100))
+    monkeypatch.setattr(nnm, "minimumDays", 0)
     file, skip = stopped.split()[-1], stopped.startswith("trained")
 
     def stop_at(save, place):
@@ -277,6 +279,20 @@ def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stop
             train()
     train()
     assert np.isfinite(nnm.PredictNextCandle("m")["DP"])
+
+
+@pytest.mark.parametrize("count, trains", [(47, False), (48, True)])
+def test_model_is_not_trained_with_too_few_days(count, trains, monkeypatch):
+    """It would never be trained again, however many candles are imported later."""
+    monkeypatch.setattr(nnm, "minimumDays", 2)
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: None)
+    fill_processed(predictable_candles(count))
+    if trains:
+        nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
+    else:
+        with pytest.raises(ValueError, match="import at least 2 days"):
+            nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
+    assert os.path.exists("NN/m") == trains
 
 
 def test_new_model_does_not_replace_one_that_exists():
@@ -644,6 +660,7 @@ def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch):
     fill_processed(predictable_candles(100))
     train_model = nnm.TrainModel
     monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
+    monkeypatch.setattr(nnm, "minimumDays", 0)
     dsh.DeleteLibrary_SQL("proc_Ord0_Data_15m_s")
     failed = nnm.ReportModels({"first": ("15m", ["P0"], 0, "DP"), "second": ("1h", ["P0"], 0, "DP")})
     lines = capsys.readouterr().out.splitlines()

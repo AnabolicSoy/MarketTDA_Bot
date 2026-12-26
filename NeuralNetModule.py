@@ -428,12 +428,19 @@ def TrainModel(name,maxCycles,batchSize,patience):
     return history.history
 
 
+minimumDays = 50     ## of candles , to train a network or to fit the formula of the next 24 hours
+
+
 # creates and trains the model if it has no training , because it is new or because it was interrupted before the end
+# a trained model is never trained again , so it does not start with too few candles
 
 def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
 
     if os.path.exists( fileAdress + str(name) + "/normalization.npz" ):     ## the last file that TrainModel writes
         return
+
+    if len( dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime') ) * dsh.INTERVAL_MS[interval] < minimumDays * dsh.INTERVAL_MS['1d']:
+        raise ValueError(f"not enough candles to train, import at least {minimumDays} days")
 
     import keras
 
@@ -601,13 +608,13 @@ def EvaluateFormula(name,Y,reference):
 
 
 # range ( DHL ) of the 24 hours after the last 1h candle in the data base , with the simple formula fitted on all the candles
-# a network would need more days , None if there are less than 50
+# a network would need more days , None if there are less than minimumDays
 
 def PredictNextDay():
 
     table = LoadInputTable('1h',formulaDataTypes)
 
-    if len(table) < 50 * 24:
+    if len(table) < minimumDays * 24:
         return None
 
     means,hours,week = np.split( table , [ len(rangeWindows) , len(rangeWindows) + 24 ] , axis = 1 )
