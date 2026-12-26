@@ -49,6 +49,7 @@ def LongJob(): # gives a function to call often during the job, so that the wind
 
     try:
         yield KeepAlive
+        KeepAlive()  # the clicks of the last step, while the buttons are still disabled
     finally:
         rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
         uih.setButtonState(rootUI,"normal")
@@ -307,14 +308,24 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
 
+    predictions = {}
     errors = []
 
-    for interval in intervals: # one that fails does not hide the others
+    with LongJob() as KeepAlive:
 
-        try:
-            ShowPrediction(interval,*PredictInterval(interval))
-        except ValueError as error:
-            errors.append(f"{interval} : {error}")
+        for interval in intervals: # one that fails does not hide the others
+
+            ShowPrediction(interval,candleRange = "predicting...")
+
+            KeepAlive()
+
+            try:
+                predictions[interval] = PredictInterval(interval)
+            except ValueError as error:
+                errors.append(f"{interval} : {error}")
+
+    for interval,texts in predictions.items(): # the end of a long job clears them
+        ShowPrediction(interval,*texts)
 
     if len(errors) > 0:
         raise ValueError("\n".join(errors))

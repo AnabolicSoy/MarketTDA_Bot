@@ -410,6 +410,27 @@ def test_failed_prediction_does_not_leave_the_previous_one(oracle, monkeypatch):
     assert_no_prediction(oracle)
 
 
+def test_prediction_shows_its_progress_with_the_buttons_disabled(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    seen = []
+    monkeypatch.setattr(oracle.rootUI, "update", lambda: seen.append((prediction_texts(oracle, "15m")[1], button_states(oracle))))
+    oracle.PredictCandle()
+    assert " Range : predicting... " in [text for text, _ in seen]
+    assert all(states == ["disabled", "disabled"] for _, states in seen)
+    assert button_states(oracle) == ["normal", "normal"]
+    assert "%" in prediction_texts(oracle, "15m")[1]
+
+
+def test_clicks_during_the_last_step_of_a_job_are_handled_before_the_buttons_work_again(oracle, monkeypatch):
+    seen = []
+
+    def last_step():
+        monkeypatch.setattr(oracle.rootUI, "update", lambda: seen.append(button_states(oracle)))
+
+    run_import(oracle, monkeypatch, last_step)
+    assert seen == [["disabled", "disabled"]]
+
+
 def test_interval_that_fails_does_not_hide_the_other_predictions(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     works = oracle.nnm.PredictNextCandle
