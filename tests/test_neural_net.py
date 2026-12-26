@@ -406,6 +406,12 @@ def test_prediction_says_when_more_candles_are_needed(count, message):
         nnm.PredictNextCandle("m")
 
 
+def test_missing_model_is_named():
+    """The window goes on with the other intervals only after a ValueError."""
+    with pytest.raises(ValueError, match="model is missing : m"):
+        nnm.ReadMetaData("m")
+
+
 @pytest.mark.parametrize("quarters", [0, 299 * 4])
 def test_prediction_says_when_the_15m_candles_are_missing(quarters):
     """As after an update of the 1h candles only: there are enough of them, and none is wrong."""

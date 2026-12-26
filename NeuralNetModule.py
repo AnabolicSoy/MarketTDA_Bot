@@ -346,7 +346,12 @@ def ReadMetaData(name):
 
     metaData = {}
 
-    with open( fileAdress + str(name) + "/metaData.txt" ) as f:
+    path = fileAdress + str(name) + "/metaData.txt"
+
+    if not os.path.exists(path):
+        raise ValueError("model is missing : " + str(name) + ", run python NeuralNetModule.py")
+
+    with open(path) as f:
         for line in f:
             key,value = line.split(':',1)
             metaData[key.strip()] = value.strip()
