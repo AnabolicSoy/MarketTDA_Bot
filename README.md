@@ -28,6 +28,7 @@ The other buttons do one step at a time:
 | Clear and Import Raw Data | Deletes the stored candles and downloads the chosen days again |
 | Clear and Process Raw Data | Computes all the indicators again |
 | Predict Next Candle | Predicts with the candles that are stored |
+| Print Meta Data | Writes in the terminal how many candles are stored, and from when to when |
 
 A range is how far the highest price is above the lowest one. About 8 in 10 candles stay between the two limits
 that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
