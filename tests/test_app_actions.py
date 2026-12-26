@@ -803,3 +803,17 @@ def test_print_meta_data_of_all_says_which_interval_has_no_candles(oracle, monke
 def test_debug_buttons_run(oracle, name):
     oracle.ProcessAllData()
     getattr(oracle, name)()
+
+
+@pytest.mark.parametrize("name, titles", [
+    ("DebugFunc_1", ["distance from the 1h candle to its 15m candles", "distance between the 15m candles"]),
+    ("DebugFunc_3", ["close", "volume", "taker buy volume", "trade count"]),
+])
+def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, titles):
+    oracle.ProcessAllData()
+    figures = []
+    monkeypatch.setattr(oracle.plt, "show", lambda: figures.append(oracle.plt.gcf()))
+    getattr(oracle, name)()
+    assert [ax.get_title() for ax in figures[0].axes] == titles
+    assert figures[0].axes[-1].get_xlabel() == "1h candle, oldest first"
+    oracle.plt.close(figures[0])

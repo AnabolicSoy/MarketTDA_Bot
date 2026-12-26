@@ -430,6 +430,18 @@ def UpdateUI():
 
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 
+def ShowPanels(fig,axs,title,panelTitles): # one title per panel , all of them by 1h candle
+
+    fig.suptitle(title)
+
+    for ax,panelTitle in zip(axs,panelTitles):
+        ax.set_title(panelTitle)
+
+    axs[-1].set_xlabel("1h candle, oldest first")
+
+    plt.show()
+
+
 def DebugFunc_1():
 
     # the values stored by the last Process Data, already matched by candle time
@@ -477,12 +489,12 @@ def DebugFunc_1():
 
     #plt.scatter( datalen, np.array(deltaArray) , c = boolArray , cmap = cmap , s = 5 )
     
-    fig, axs = plt.subplots(nrows=2, ncols=1)
+    fig, axs = plt.subplots(nrows=2, ncols=1, layout="constrained")
 
     axs[0].scatter( datalen, np.array(retVal_1) , s = 5 )
     axs[1].scatter( datalen, np.array(retVal_2) , s = 5 )
 
-    plt.show()
+    ShowPanels(fig,axs,"Each hour against its four 15m candles",["distance from the 1h candle to its 15m candles","distance between the 15m candles"])
 
 
 def DebugFunc_2():
@@ -584,14 +596,14 @@ def DebugFunc_3():
     
     datalen = np.arange(len(secondOrderDelta_MakerVolume))
 
-    fig, axs = plt.subplots(nrows=4, ncols=1)
+    fig, axs = plt.subplots(nrows=4, ncols=1, layout="constrained")
 
     axs[0].plot( datalen, np.array(secondOrderDelta_Close) )
     axs[1].plot( datalen, np.array(secondOrderDelta_Volume) )
     axs[2].plot( datalen, np.array(secondOrderDelta_MakerVolume) )
     axs[3].plot( datalen, np.array(secondOrderDelta_TradeCount)  )
 
-    plt.show()
+    ShowPanels(fig,axs,"Second order change of the 1h candles",["close","volume","taker buy volume","trade count"])
 
 
 
