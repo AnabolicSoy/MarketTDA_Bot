@@ -15,7 +15,9 @@ def showError(errorType, error, trace): # Tk calls this when a button raises, by
 
     traceback.print_exception(errorType, error, trace)
 
-    messagebox.showerror("Market Oracle", f"{errorType.__name__}: {error}")
+    explained = errorType in (ValueError, ConnectionError)   # raised by this program with a sentence, the type of the others helps to find them
+
+    messagebox.showerror("Market Oracle", str(error) if explained else f"{errorType.__name__}: {error}")
 
 
 def confirm(question):

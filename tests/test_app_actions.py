@@ -649,13 +649,32 @@ def test_first_debug_button_asks_for_the_processing_it_shows(oracle):
         oracle.DebugFunc_1()
 
 
+@pytest.mark.parametrize("error", ["ConnectionError", "Timeout"])
+def test_import_without_internet_is_explained(oracle, monkeypatch, error):
+    def download():
+        raise getattr(oracle.dsh.req, error)("HTTPSConnectionPool(host='api.binance.com', port=443): Max retries exceeded")
+
+    with pytest.raises(ConnectionError, match="^Binance did not answer, check the internet connection") as shown:
+        run_import(oracle, monkeypatch, download)
+    assert "HTTPSConnectionPool" in str(shown.value.__cause__)  # the console still gets it
+    assert button_states(oracle) == ["normal", "normal"]
+
+
+def test_error_with_a_sentence_for_the_user_is_shown_without_its_type(oracle, monkeypatch):
+    shown = []
+    monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
+    oracle.uih.showError(ValueError, ValueError("write the number of days"), None)
+    oracle.uih.showError(KeyError, KeyError("open"), None)
+    assert shown == ["write the number of days", "KeyError: 'open'"]
+
+
 def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
     root = oracle.uih.createUI(*[None] * 11)[0]
     error = ConnectionError("no network")
     root.report_callback_exception(ConnectionError, error, None)  # what Tk calls when a button raises
-    assert shown == ["ConnectionError: no network"]
+    assert shown == ["no network"]
     assert "no network" in capsys.readouterr().err  # the console still gets it
 
 
