@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -577,6 +579,17 @@ def test_command_line_explains_a_wrong_option_before_reading_candles(monkeypatch
         bt.main([f"{option}={value}"])
     error = capsys.readouterr().err
     assert option in error and message in error
+
+
+def test_wrong_options_are_explained_without_loading_tensorflow(tmp_path):
+    (tmp_path / "SQLite").mkdir()
+    code = ("import sys, backtestModule\ntry:\n    backtestModule.main(['--seeds=0'])\n"
+            "finally:\n    print('loaded:', [name for name in ('tensorflow', 'keras') if name in sys.modules])")
+    folder = os.path.dirname(bt.__file__)
+    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env={**os.environ, "PYTHONPATH": folder},
+                            capture_output=True, text=True)
+    assert "must be at least 1, not 0" in result.stderr
+    assert "loaded: []" in result.stdout
 
 
 @pytest.mark.parametrize("count, horizon, message", [(400, 1, "at least 600"), (900, 200, "between 1 and"), (3, 1, "do not give a value")])

@@ -27,10 +27,8 @@ import io
 import os
 from dataclasses import dataclass
 
-import keras
 import matplotlib.pyplot as plt
 import numpy as np
-import tensorflow as tf
 
 import TopologyModule as tpm
 import dataProcessingModule as dpm
@@ -223,10 +221,13 @@ class SeedNetworks:
     """One network per seed, trained from scratch on every call.
 
     They share nothing but the training step: going side by side in one model is only faster.
-    The first axis of every weight is the seed.
+    The first axis of every weight is the seed. TensorFlow takes seconds to load, so only this class does it.
     """
 
     def __init__(self, inputSize, settings):
+        import keras
+        import tensorflow as tf
+
         def dense(size, activation=None):
             return keras.layers.EinsumDense("bsi,sio->bso", (settings.seeds, size), bias_axes="so",
                                             activation=activation)
@@ -239,9 +240,13 @@ class SeedNetworks:
         self.optimizer = keras.optimizers.Adam(LEARNING_RATE)
         self.optimizer.build(self.model.trainable_variables)
         self.optimizerStart = [variable.numpy() for variable in self.optimizer.variables]
+        self._losses = tf.function(self._losses, jit_compile=True)
+        self._trainEpoch = tf.function(self._trainEpoch, jit_compile=True)
 
     def fitPredict(self, trainX, trainY, testX):
         """Predictions for testX, one row per seed."""
+        import tensorflow as tf
+
         seeds, patience = self.settings.seeds, self.settings.patience
 
         # The newest part of the training data decides when to stop
@@ -294,14 +299,18 @@ class SeedNetworks:
             variable.assign(start)
 
     def _predict(self, x):
+        import tensorflow as tf
+
         return self.model(tf.repeat(x[:, None], self.settings.seeds, axis=1))[..., 0]
 
-    @tf.function(jit_compile=True)
     def _losses(self, x, y):
+        import tensorflow as tf
+
         return tf.reduce_mean(tf.square(self._predict(x) - y[:, None]), axis=0)
 
-    @tf.function(jit_compile=True)
     def _trainEpoch(self, x, y, batches):
+        import tensorflow as tf
+
         weights = self.model.trainable_variables
         for batch in batches:
             with tf.GradientTape() as tape:
