@@ -247,7 +247,7 @@ def test_inputs_are_the_ones_the_network_is_given(oracle):
         bt.dsh.AddData2DArray_SQL(f"rawData_{name}_s", data)
     oracle.ProcessAllData()  # fills the processed tables and the persistence distances
 
-    X, Y, _ = nnm.BuildDataSet("1h", list(ALL_INPUTS), 1, ["DP"])
+    X, Y, *_ = nnm.BuildSamples("1h", list(ALL_INPUTS), 1, ["DP"])
     samples = bt.buildSamples(rows, "1h", ALL_INPUTS, periodRows)
     np.testing.assert_allclose(samples.features[-500:], X[-500:], rtol=1e-9)
     np.testing.assert_allclose(samples.targets[-500:], Y[-500:, 0] / 100 - 1, atol=1e-12)

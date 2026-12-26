@@ -252,15 +252,6 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces,sampleIndex
 
 
-# returns inputs, outputs and the clusters used by the C data type ( None without it )
-
-def BuildDataSet(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array):
-
-    InputStructure,OutputStructure,_,clusterSpaces,_ = BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Array)
-
-    return InputStructure,OutputStructure,clusterSpaces
-
-
 # save writes the whole file at the path it receives
 # the file only gets its name when it is complete , closing the program in the middle never leaves half of it there
 
