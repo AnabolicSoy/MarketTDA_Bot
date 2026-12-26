@@ -150,17 +150,20 @@ def StoreColumns(tableName,columns): # one list per column of the table
         dsh.AddData2DArray_SQL(tableName,rows)
 
 
-def ClearProcessedData(): # before any step, so a failure leaves empty tables and not old results
+def ClearProcessedData(KeepAlive): # before any step, so a failure leaves empty tables and not old results
 
     for interval in INTERVALS:
         for table in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis"):
             dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
+            KeepAlive()
 
     dsh.DeleteLibrary_SQL("nestedVertexComputation_1h_15min_s")
+    KeepAlive()
 
     for period in tpm.PERIODS:
         dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
         dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),0)
+        KeepAlive()
 
 
 def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, clear them first
@@ -173,21 +176,25 @@ def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, cl
         print(" No Data ")
         return
 
-    zeroOrder = ZERO_ORDER_INDICATORS[interval](rawData)
+    def Compute(function,*args): # with years of candles each one takes seconds
+
+        return InBackground(function,KeepAlive)(*args)
+
+    zeroOrder = Compute(ZERO_ORDER_INDICATORS[interval],rawData)
     StoreColumns(f"proc_Ord0_Data_{interval}_s",zeroOrder)
 
     KeepAlive()
 
-    firstOrder = dpm.FirstOrderIndicators(rawData,*zeroOrder[:5])   # DHL,DOC,DHO,DLC,DV
+    firstOrder = Compute(dpm.FirstOrderIndicators,rawData,*zeroOrder[:5])   # DHL,DOC,DHO,DLC,DV
     StoreColumns(f"proc_Ord1_Data_{interval}_s",firstOrder)
 
-    StoreColumns(f"secondOrderDelta_{interval}_s",dpm.secondOrderDelta(rawData))
+    StoreColumns(f"secondOrderDelta_{interval}_s",Compute(dpm.secondOrderDelta,rawData))
 
     KeepAlive()
 
     avgVolPerTrade,priceChangePerTrade = firstOrder[:2]
     procData = dsh.GetDataArray_SQL_AllCols(f"proc_Ord0_Data_{interval}_s")
-    stateArrays = dpm.operatorAnalysis(procData,avgVolPerTrade,priceChangePerTrade,interval)
+    stateArrays = Compute(dpm.operatorAnalysis,procData,avgVolPerTrade,priceChangePerTrade,interval)
     StoreColumns(f"operatorAnalysis_{interval}_s",[ [ state[0][0] for state in states ] for states in stateArrays ])
 
 
@@ -202,9 +209,9 @@ def RequireCandles(intervals): # at least one of them has candles
         raise ValueError(f"there are no {' or '.join(intervals)} candles, import data first")
 
 
-def ProcessNestedVertex():
+def ProcessNestedVertex(KeepAlive):
 
-    StoreColumns("nestedVertexComputation_1h_15min_s",dpm.nestedVertexComputation_1h_to_15m(
+    StoreColumns("nestedVertexComputation_1h_15min_s",InBackground(dpm.nestedVertexComputation_1h_to_15m,KeepAlive)(
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , OpenTimes('1h') ,
         dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
 
@@ -246,7 +253,7 @@ def ProcessAllData(keepTopology = False): # keepTopology : only compute the dist
 
         known = StoredTopology() if keepTopology else {}
 
-        ClearProcessedData()
+        ClearProcessedData(KeepAlive)
 
         RequireCandles(INTERVALS)
 
@@ -256,7 +263,7 @@ def ProcessAllData(keepTopology = False): # keepTopology : only compute the dist
 
         KeepAlive()
 
-        ProcessNestedVertex()
+        ProcessNestedVertex(KeepAlive)
 
         KeepAlive()
 

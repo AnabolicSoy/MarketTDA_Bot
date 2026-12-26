@@ -248,6 +248,35 @@ def test_window_answers_between_the_slow_steps_of_the_processing(oracle, monkeyp
     assert [(a, b) for a, b in zip(events, events[1:]) if "update" not in (a, b)] == []
 
 
+@pytest.mark.parametrize("step", ["zero order", "FirstOrderIndicators", "secondOrderDelta", "operatorAnalysis", "nestedVertexComputation_1h_to_15m"])
+def test_window_answers_during_each_calculation(oracle, monkeypatch, step):
+    calculate = oracle.ZERO_ORDER_INDICATORS["1h"] if step == "zero order" else getattr(oracle.dpm, step)
+    answered = threading.Event()
+
+    def slow(*args):
+        answered.clear()
+        assert answered.wait(20), "the window waited for the calculation"
+        return calculate(*args)
+
+    if step == "zero order":
+        monkeypatch.setitem(oracle.ZERO_ORDER_INDICATORS, "1h", slow)
+    else:
+        monkeypatch.setattr(oracle.dpm, step, slow)
+    monkeypatch.setattr(oracle.rootUI, "update", answered.set)
+    oracle.ProcessAllData()
+    assert len(oracle.dsh.GetDataArray_SQL_AllCols("operatorAnalysis_1h_s")) == 60
+
+
+def test_window_answers_between_the_tables_that_are_cleared(oracle, monkeypatch):
+    events = []
+    clear = oracle.dsh.DeleteLibrary_SQL
+    monkeypatch.setattr(oracle.dsh, "DeleteLibrary_SQL", lambda table: events.append(table) or clear(table))
+    monkeypatch.setattr(oracle.rootUI, "update", lambda: events.append("update"))
+    oracle.ProcessAllData()
+    tables = 3 * 4 + 1 + len(oracle.tpm.PERIODS)
+    assert events[1:2 * tables:2] == ["update"] * tables and "update" not in events[:2 * tables:2]
+
+
 def test_failed_processing_leaves_the_window_usable(oracle, monkeypatch):
     def fail(rawData):
         raise ArithmeticError("bad candle")
