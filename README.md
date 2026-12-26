@@ -32,6 +32,7 @@ The other buttons do one step at a time:
 
 A range is how far the highest price is above the lowest one. About 8 in 10 candles stay between the two limits
 that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
+"(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 
 Other commands:
 
