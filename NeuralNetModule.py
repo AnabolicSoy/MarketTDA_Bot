@@ -173,7 +173,7 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
         dataSet.append( np.array( dsh.GetDataArray_SQL( tableName , rawColumns if x == 'R' else '*' ) , dtype = float ) )   ## NULL becomes NaN
 
     if len( set( len(x) for x in dataSet ) ) != 1:
-        raise ValueError('length mismatch for data sets, run "Clear and Process Raw Data"')
+        raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
 
     return np.hstack(dataSet)
 
@@ -349,6 +349,10 @@ def ReadMetaData(name):
     path = fileAdress + str(name) + "/metaData.txt"
 
     if not os.path.exists(path):
+
+        if any( os.path.exists( fileAdress + str(name) + "/" + x ) for x in ["modelData.keras","normalization.npz"] ):     ## CreateNewModel does not write over these
+            raise ValueError("metaData.txt is missing : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
+
         raise ValueError("model is missing : " + str(name) + ", run python NeuralNetModule.py")
 
     with open(path) as f:

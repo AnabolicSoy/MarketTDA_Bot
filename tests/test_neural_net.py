@@ -408,7 +408,16 @@ def test_prediction_says_when_more_candles_are_needed(count, message):
 
 def test_missing_model_is_named():
     """The window goes on with the other intervals only after a ValueError."""
-    with pytest.raises(ValueError, match="model is missing : m"):
+    with pytest.raises(ValueError, match="model is missing : m, run python NeuralNetModule.py"):
+        nnm.ReadMetaData("m")
+
+
+@pytest.mark.parametrize("left", ["modelData.keras", "normalization.npz"])
+def test_model_without_its_description_must_be_deleted_first(tmp_path, left):
+    """NeuralNetModule.py does not write over a network that is there, running it is not enough."""
+    os.mkdir(tmp_path / "NN" / "m")
+    (tmp_path / "NN" / "m" / left).touch()
+    with pytest.raises(ValueError, match="metaData.txt is missing : m, delete the folder of the model and run"):
         nnm.ReadMetaData("m")
 
 
