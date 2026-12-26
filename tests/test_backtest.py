@@ -126,28 +126,28 @@ def test_too_little_data_is_rejected():
 
 @pytest.mark.parametrize("horizon", [1, 24, 351])
 def test_model_only_sees_data_from_before_the_test_block(horizon):
-    index = np.arange(1200.0)
-    windows = bt.walkForwardWindows(1200, 4, 8)
+    index = np.arange(1205.0)  # 5 more than the blocks need, the oldest are dropped
+    windows = bt.walkForwardWindows(1205, 4, 8)
     seen = []
 
     def fitPredict(trainX, trainY, testX):
         # trainY holds the last candle each target looks at, testX[0] the candle of the first decision
-        seen.append((trainY.max() <= testX.min(), len(trainX)))
+        seen.append((trainY.max() <= testX.min(), len(trainX), len(trainY)))
         return testX[:, 0]
 
     samples = bt.Samples(index.reshape(-1, 1), index + horizon, index)
     predicted = bt.walkForwardPredict(samples, windows, fitPredict, horizon)
-    np.testing.assert_array_equal(predicted, index[400:])
-    assert seen == [(True, 400 - horizon + 1)] * 8
+    np.testing.assert_array_equal(predicted, index[405:])
+    assert seen == [(True, 400 - horizon + 1, 400 - horizon + 1)] * 8
 
 
 @pytest.mark.parametrize("horizon", [0, 352, 700])  # 352 would leave less than bt.MIN_BLOCK samples to train with
 def test_horizon_that_does_not_fit_the_training_window_is_rejected(horizon):
-    index = np.arange(1200.0)
+    index = np.arange(1205.0)
     samples = bt.Samples(index.reshape(-1, 1), index, index)
     seen = []
     with pytest.raises(ValueError, match="horizon"):
-        bt.walkForwardPredict(samples, bt.walkForwardWindows(1200, 4, 8),
+        bt.walkForwardPredict(samples, bt.walkForwardWindows(1205, 4, 8),
                               lambda *window: seen.append(window) or window[2][:, 0], horizon)
     assert not seen
 
@@ -324,6 +324,11 @@ def test_unrelated_predictions_seldom_leave_the_noise_margin(horizon, volatile):
     assert 0.02 < np.mean(outside) < 0.08
 
 
+def test_noise_margin_does_not_depend_on_the_means():
+    predicted, targets = np.random.default_rng(0).normal(size=(2, 500))
+    assert bt.correlationNoise(predicted + 5, targets - 3, 4) == pytest.approx(bt.correlationNoise(predicted, targets, 4))
+
+
 def test_noise_margin_is_the_usual_one_when_every_candle_is_alike():
     predicted, returns = np.random.default_rng(0).normal(size=(2, 20000))
     assert bt.correlationNoise(predicted, returns, 1) == pytest.approx(2 / np.sqrt(20000), rel=0.03)
@@ -332,8 +337,8 @@ def test_noise_margin_is_the_usual_one_when_every_candle_is_alike():
 # ---- trading rule and costs
 
 def test_buys_only_when_the_predicted_rise_pays_both_fees():
-    positions = bt.positionsFromPredictions(np.array([0.00199, 0.00201, -0.05, 0.0]), fee=0.001)
-    assert positions.tolist() == [False, True, False, False]
+    positions = bt.positionsFromPredictions(np.array([0.00201, 0.00199, 0.00201, -0.05, 0.0]), fee=0.001)
+    assert positions.tolist() == [True, False, True, False, False]
 
 
 def test_a_buy_is_held_for_the_predicted_horizon_before_deciding_again():
@@ -446,6 +451,44 @@ def test_a_network_that_always_says_the_same_does_not_hide_the_margin_of_the_oth
     result = bt.runBacktest(candles(620), settings)
     bt.printReport(result, settings)
     assert f"within +-{result['runs'][1]['noise']:.3f} it is just noise" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("interval, candlesPerYear", [("1d", 365), ("1h", 8760)])
+def test_results_of_each_seed_and_of_buy_and_hold(monkeypatch, interval, candlesPerYear):
+    def yearlySharpe(equity):
+        changes = equity[1:] / equity[:-1] - 1
+        return changes.mean() / changes.std(ddof=1) * np.sqrt(candlesPerYear)
+
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+    rows = candles(900)
+    result = bt.runBacktest(rows, bt.Settings(**{**QUICK, "interval": interval, "horizon": 3}))
+    close = closes(rows)
+    first = len(close) - len(result["returns"]) - 3  # the candle of the first decision
+    targets = close[first + 3:] / close[first:-3] - 1
+    for run in result["runs"]:
+        assert run["correlation"] == pytest.approx(np.corrcoef(run["predictions"], targets)[0, 1])
+        assert run["sharpe"] == pytest.approx(yearlySharpe(run["equity"]))
+    assert result["buyAndHold"]["netReturn"] == pytest.approx(close[-3] / close[first] * (1 - bt.Settings.fee) ** 2 - 1)
+    assert result["buyAndHold"]["sharpe"] == pytest.approx(yearlySharpe(result["buyAndHold"]["equity"]))
+
+
+def test_chart_shows_every_seed_and_highlights_the_one_in_the_middle(monkeypatch, tmp_path):
+    def run(final):
+        return {"netReturn": final - 1, "equity": np.array([1, 1, final]), "bandAt": np.array([0, 2]),
+                "randomBand": np.array([[1, 0.9], [1, final + 1]])}
+
+    figures = []
+    monkeypatch.setattr(bt.plt, "close", figures.append)
+    result = {"runs": [run(final) for final in (1.5, 0.8, 1.2, 0.7, 1.1)], "dates": np.arange(3).astype("datetime64[D]"),
+              "buyAndHold": {"netReturn": 0.3, "equity": np.array([1, 1.1, 1.3])}}
+    bt.saveChart(result, bt.Settings(), tmp_path / "x.png")
+    ax, = figures[0].axes
+    assert [round(float(line.get_ydata()[-1])) for line in ax.lines] == [-30, -20, 10, 20, 50, 30, 10]  # in %, the seeds first
+    legend = [text.get_text() for text in ax.get_legend().get_texts()]
+    assert legend == ["Random entries, 5% to 95%", "Network, every seed", "Buy and hold +30.0%", "Network, median seed +10.0%"]
+    assert ax.collections[0].get_paths()[0].vertices[:, 1].max() == pytest.approx(110)  # the band is the one of that seed
+    monkeypatch.undo()
+    bt.plt.close(figures[0])
 
 
 @pytest.mark.filterwarnings("error::RuntimeWarning")
