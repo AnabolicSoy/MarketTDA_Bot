@@ -365,9 +365,21 @@ def PrintRawData():
 
 
 
-def PrintMetaData():
-    print(dropdown_TimeInterval.get())
-    #print(dsh.GetDataArray_SQL_AllCols("rawData_1d_meta"))
+def PrintMetaData(): # of the chosen interval , or of all
+
+    chosen = dropdown_TimeInterval.get()
+
+    for interval in INTERVALS if chosen == "all" else [chosen]:
+
+        first,last = dsh.StoredBounds(f"rawData_{interval}_s")
+
+        if first is None:
+            print(f"{interval} : no candles")
+            continue
+
+        summary = dsh.GetRawDataSummary(interval, True)
+
+        print(f"{interval} : {summary['rawCount']} candles, from {nnm.FormatTime(first)} to {nnm.FormatTime(last)}, updated {summary['lastUpdate'] or '---'}") # Print Meta Data
 
 
 def UpdateUI():

@@ -676,10 +676,22 @@ def test_printing_without_candles_says_so(oracle, capsys, name):
     assert capsys.readouterr().out.splitlines()[-1].strip() == "No Data"
 
 
-def test_print_meta_data_names_the_chosen_interval(oracle, monkeypatch, capsys):
+def test_print_meta_data_describes_the_chosen_interval(oracle, monkeypatch, capsys):
+    oracle.dsh.dataBase.execute("UPDATE rawData_15m_meta_s SET lastUpdateDate='20-12-2026 10:20', lastEndTime=1")
     monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown("15m"), raising=False)
     oracle.PrintMetaData()
-    assert capsys.readouterr().out.strip() == "15m"
+    assert capsys.readouterr().out.splitlines() == [
+        "15m : 240 candles, from 1970-01-01 00:00 UTC to 1970-01-03 11:45 UTC, updated 20-12-2026 10:20"]
+
+
+def test_print_meta_data_of_all_says_which_interval_has_no_candles(oracle, monkeypatch, capsys):
+    oracle.dsh.DeleteLibrary_SQL("rawData_1h_s")
+    monkeypatch.setattr(oracle, "dropdown_TimeInterval", FakeDropdown("all"), raising=False)
+    capsys.readouterr()
+    oracle.PrintMetaData()
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(" : ")[0] for line in lines] == ["1d", "1h", "15m"]
+    assert lines[1] == "1h : no candles"
 
 
 @pytest.mark.parametrize("name", ["DebugFunc_1", "DebugFunc_2", "DebugFunc_3"])
