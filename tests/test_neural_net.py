@@ -430,6 +430,11 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
     assert "formula" not in result  # it only predicts ranges
 
 
+def test_candles_that_did_not_move_do_not_count_in_the_direction():
+    score = nnm.ScorePrediction(np.array([101, 101, 99]), np.array([100, 102, 98]), np.full(3, 100))
+    assert score == {"mae": 1, "direction": 100}
+
+
 def test_range_is_compared_with_the_range_of_the_current_candle():
     # The current range is not among these inputs
     fill_processed(numbered(40, 10))
@@ -599,6 +604,11 @@ def test_running_hour_grows_more_with_the_price_next_to_the_end_of_its_range(clo
 
 def test_running_hour_ignores_the_candles_of_other_hours():
     running_hour(*[(101, 100, 100.5)] * 4, (300, 100, 200))  # the hour is over and the 1h candles are old, its range is known
+    assert nnm.PredictRunningHour(105) == pytest.approx([101] * 3)
+
+
+def test_running_hour_keeps_the_extremes_of_its_first_candles():
+    running_hour((101, 100, 100.5), *[(100.6, 100.4, 100.5)] * 3)
     assert nnm.PredictRunningHour(105) == pytest.approx([101] * 3)
 
 
