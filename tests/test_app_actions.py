@@ -400,12 +400,36 @@ def test_failed_prediction_does_not_leave_the_previous_one(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
 
-    def fail(name):
+    def fail(name=None):
         raise ValueError("not enough candles")
 
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", fail)
+    monkeypatch.setattr(oracle.nnm, "PredictNextDay", fail)
     with pytest.raises(ValueError):
         oracle.PredictCandle()
+    assert_no_prediction(oracle)
+
+
+def test_interval_that_fails_does_not_hide_the_other_predictions(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    works = oracle.nnm.PredictNextCandle
+
+    def predict(name):
+        if name == "DP_1h":
+            raise ValueError("not enough candles")
+        return works(name)
+
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", predict)
+    with pytest.raises(ValueError, match="^1h : not enough candles$"):
+        oracle.PredictCandle()
+    assert prediction_texts(oracle) == NO_PREDICTION
+    assert "%" in prediction_texts(oracle, "15m")[1] and "%" in prediction_texts(oracle, "1d")[1]
+
+
+def test_every_interval_that_fails_is_named(oracle, project_models):
+    with pytest.raises(ValueError) as error:  # nothing was processed
+        oracle.PredictCandle()
+    assert [line.split(" : ")[0] for line in str(error.value).splitlines()] == ["1d", "1h", "15m"]
     assert_no_prediction(oracle)
 
 

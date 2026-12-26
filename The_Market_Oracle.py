@@ -277,6 +277,26 @@ def PredictRange(model):
         return DHL
 
 
+def PredictInterval(interval): # the texts of ShowPrediction
+
+    candles,model = RANGE_MODELS[interval]
+
+    DHL = PredictRange(model)
+
+    priceChange = "---"
+    running = None
+
+    if interval == '1h': # DP_1h has more error than "the price does not change"
+        priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
+        running = nnm.PredictRunningHour(DHL)
+
+    openTime = nnm.NextOpenTime(candles)
+
+    closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
+
+    return nnm.FormatTime(openTime) + (" (closed)" if closed else "") , RangeText(DHL,running) , priceChange
+
+
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     print("PredictCandle --- Start")
@@ -287,29 +307,17 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
 
-    predictions = {}
+    errors = []
 
-    for interval in intervals:
+    for interval in intervals: # one that fails does not hide the others
 
-        candles,model = RANGE_MODELS[interval]
+        try:
+            ShowPrediction(interval,*PredictInterval(interval))
+        except ValueError as error:
+            errors.append(f"{interval} : {error}")
 
-        DHL = PredictRange(model)
-
-        priceChange = "---"
-        running = None
-
-        if interval == '1h': # DP_1h has more error than "the price does not change"
-            priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
-            running = nnm.PredictRunningHour(DHL)
-
-        openTime = nnm.NextOpenTime(candles)
-
-        closed = datetime.now().timestamp()*1000 >= openTime + dsh.INTERVAL_MS[interval] # the stored candles are old
-
-        predictions[interval] = ( nnm.FormatTime(openTime) + (" (closed)" if closed else "") , RangeText(DHL,running) , priceChange )
-
-    for interval,texts in predictions.items(): # only after all of them worked
-        ShowPrediction(interval,*texts)
+    if len(errors) > 0:
+        raise ValueError("\n".join(errors))
 
     print("PredictCandle --- End") # Predict Candle
 
