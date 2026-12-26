@@ -25,7 +25,7 @@ The other buttons do one step at a time:
 | Button | What it does |
 |---|---|
 | Add Raw Data | Downloads the missing candles, of one interval or of all |
-| Clear and Import Raw Data | Deletes the stored candles and downloads the chosen days again |
+| Clear and Import Raw Data | Deletes the stored candles and downloads the chosen days again. It asks first if fewer days would be left |
 | Clear and Process Raw Data | Computes all the indicators again |
 | Predict Next Candle | Predicts with the candles that are stored |
 | Print Meta Data | Writes in the terminal how many candles are stored, and from when to when |
@@ -37,7 +37,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `python NeuralNetModule.py` | Trains the models that are missing in `NN`, which needs at least 50 days of candles, and shows the errors of all of them |
+| `python NeuralNetModule.py` | Trains the models that are missing in `NN`, which needs at least 50 days of candles, and shows a prediction of each one. The errors are only shown for models trained on this computer |
 | `python clusterAnalysisModule.py --interval 1h --excel` | Describes the clusters of the indicators, also in a workbook |
 | `python backtestModule.py --interval 1h` | Shows whether trading on the predictions would have made money |
 | `python forwardTestModule.py` | Asks the same of candles that no backtest had used when the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
