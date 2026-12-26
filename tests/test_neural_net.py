@@ -372,6 +372,13 @@ def test_prediction_says_when_more_candles_are_needed(count, message):
         nnm.PredictNextCandle("m")
 
 
+def test_predicted_range_is_never_negative(monkeypatch):
+    fill_processed(predictable_candles(100))
+    create(outputs=("DHL", "DP"))
+    monkeypatch.setattr(nnm, "PredictSamples", lambda name, x: np.array([[99.8, 99.5]]))
+    assert nnm.PredictNextCandle("m") == {"DHL": 100, "DP": 99.5}  # the price can go down
+
+
 def test_prediction_requires_a_trained_model():
     fill_processed(predictable_candles(100))
     create()
