@@ -12,6 +12,7 @@ import os
 
 from contextlib import contextmanager
 from datetime import datetime
+from threading import Thread
 
 import sqlite3 as sql
 import openpyxl as opx
@@ -63,6 +64,34 @@ def LongJob(): # gives a function to call often during the job, so that the wind
         UpdateUI() # Long Job
 
 
+def InBackground(function,KeepAlive): # the same function, but the window answers until it returns. It can not use the data base
+
+    def Call(*args):
+
+        outcome = {}
+
+        def Run():
+
+            try:
+                outcome['answer'] = function(*args)
+            except Exception as error:
+                outcome['error'] = error
+
+        thread = Thread(target = Run, daemon = True)  # closing the window does not wait for it
+        thread.start()
+
+        while thread.is_alive():
+            KeepAlive()
+            thread.join(0.05)
+
+        if 'error' in outcome:
+            raise outcome['error']
+
+        return outcome['answer']
+
+    return Call
+
+
 def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
 
     with LongJob() as KeepAlive:
@@ -73,15 +102,16 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
 
             KeepAlive()  # between pages, nothing was stored yet
 
-        previousOnPage = dsh.onPage
+        previousOnPage,previousGetBinance = dsh.onPage,dsh.GetBinance
         dsh.onPage = ShowProgress
+        dsh.GetBinance = InBackground(dsh.GetBinance,KeepAlive)
 
         try:
             importFunction(SelectedDays(), intervals, True)
         except (dsh.req.ConnectionError, dsh.req.Timeout) as error:
             raise ConnectionError("Binance did not answer, check the internet connection. The stored candles did not change") from error
         finally:
-            dsh.onPage = previousOnPage # Run Import
+            dsh.onPage,dsh.GetBinance = previousOnPage,previousGetBinance # Run Import
 
 
 def AddData():

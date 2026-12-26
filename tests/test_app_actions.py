@@ -1,5 +1,6 @@
 import os
 import re
+import threading
 import time
 import tkinter
 from tkinter import messagebox
@@ -165,6 +166,47 @@ def test_closing_the_window_stops_the_import(oracle, monkeypatch):
     with pytest.raises(SystemExit):  # Tk lets it through, so the program ends
         run_import(oracle, monkeypatch, download)
     assert stored == []
+
+
+def test_window_answers_while_binance_does_not(oracle, monkeypatch):
+    answered = threading.Event()
+
+    def slow_request(*args):
+        assert answered.wait(20), "the window waited for the answer"
+        return args
+
+    def update():
+        oracle.rootUI.updates += 1
+        if oracle.rootUI.updates == 3:
+            answered.set()
+
+    monkeypatch.setattr(oracle.dsh, "GetBinance", slow_request)
+    monkeypatch.setattr(oracle.rootUI, "update", update)
+    answers = []
+    run_import(oracle, monkeypatch, lambda: answers.append(oracle.dsh.GetBinance("/time", None, True)))
+    assert answers == [("/time", None, True)]
+    assert oracle.dsh.GetBinance is slow_request  # only during the import
+
+
+def test_closing_the_window_does_not_wait_for_binance(oracle, monkeypatch):
+    closed = threading.Event()
+    monkeypatch.setattr(oracle.dsh, "GetBinance", lambda *args: closed.wait(20))
+    oracle.rootUI.close_clicked = True
+    start = time.monotonic()
+    with pytest.raises(SystemExit):
+        run_import(oracle, monkeypatch, lambda: oracle.dsh.GetBinance("/time", None, True))
+    assert time.monotonic() - start < 10
+    closed.set()
+
+
+def test_failed_request_reaches_the_import_as_before(oracle, monkeypatch):
+    def fail(*args):
+        raise oracle.dsh.req.HTTPError("418 banned")
+
+    monkeypatch.setattr(oracle.dsh, "GetBinance", fail)
+    with pytest.raises(oracle.dsh.req.HTTPError, match="418"):
+        run_import(oracle, monkeypatch, lambda: oracle.dsh.GetBinance("/time", None, True))
+    assert oracle.dsh.GetBinance is fail
 
 
 def store_three_days(oracle):
