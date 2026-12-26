@@ -5,7 +5,7 @@ import pytest
 
 import backtestModule as bt
 import forwardTestModule as fwd
-from test_backtest import candles, closes, networks_compiled_once  # the last one is a fixture that runs by itself
+from test_backtest import UntrainedNetworks, candles, closes, networks_compiled_once  # the last one is a fixture that runs by itself
 
 HOUR_MS = 3_600_000
 
@@ -131,6 +131,17 @@ def test_random_entries_of_the_portfolio_are_simultaneous_like_its_real_trades(p
     np.testing.assert_allclose(twice["randomBand"], once["randomBand"])
     assert twice["randomPValue"] == once["randomPValue"]
     assert twice["skillPValue"] == once["skillPValue"]
+
+
+def test_random_entries_hold_as_long_as_the_real_ones_but_at_other_times(plan):
+    rng = np.random.default_rng(4)
+    returns = rng.normal(0, 0.01, 400)
+    lucky = returns > 0.01  # in the market only in the best hours, no other time does as well
+    first, second = fwd.portfolio([pair(returns, lucky, lucky)])["runs"]
+    assert first["randomPValue"] < 0.05
+    low, high = np.array(first["randomBand"])[:, -1]
+    assert low < high < first["equity"][-1]
+    assert not np.array_equal(first["randomBand"], second["randomBand"])  # each seed draws its own
 
 
 # ---- skill and verdict
@@ -263,6 +274,27 @@ def test_the_report_shows_the_numbers_of_each_pair_and_of_all_together(market, m
                               f"{row['randomPValue']:.1%}", f"{row['correlation']:+.3f}", f"{result['buyAndHold']['netReturn']:+.2%}"]
 
 
+def test_the_luck_in_the_report_is_the_one_of_the_seed_in_the_middle(plan, capsys):
+    returns = np.random.default_rng(0).normal(0, 0.01, 50)
+    judged = fwd.portfolio([pair(returns, *[returns > 0] * 3)])
+    for run_, luck in zip(judged["runs"], (0.012, 0.034, 0.9)):
+        run_["skillPValue"] = luck
+    fwd.printReport({symbol: judged for symbol in fwd.CANDIDATES}, judged, finished=False)
+    assert "judged together 3.4% of the time" in capsys.readouterr().out
+
+
+def test_the_chart_shows_the_pairs_that_are_judged_together(market, monkeypatch):
+    market["now"] = 1000 * HOUR_MS
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+    judged, charts, portfolio = [], [], fwd.portfolio
+    monkeypatch.setattr(fwd, "portfolio", lambda results: judged.append(portfolio(results)) or judged[-1])
+    monkeypatch.setattr(bt, "saveChart", lambda *given: charts.append(given))
+    fwd.main()
+    (shown, _, path, title), = charts
+    assert shown is judged[0]
+    assert path == "Img/forward_test.png" and title.startswith("XRP, ADA together")
+
+
 def test_a_pair_that_stopped_trading_is_not_ignored(market):
     market["now"] = 1650 * HOUR_MS
     market["rows"]["ADAUSDT"] = market["rows"]["ADAUSDT"][:1200]
@@ -274,6 +306,12 @@ def test_a_pair_may_be_without_candles_for_one_day(market):
     assert fwd.downloadCandles("ADAUSDT", 1699 * HOUR_MS + fwd.bt.DAY_MS)[-1][7] == 1699 * HOUR_MS
     with pytest.raises(ValueError, match="no recent candles"):
         fwd.downloadCandles("ADAUSDT", 1699 * HOUR_MS + fwd.bt.DAY_MS + 1)
+
+
+def test_a_pair_without_any_candle_is_named(market):
+    market["rows"]["ADAUSDT"] = []
+    with pytest.raises(ValueError, match="ADAUSDT has no recent candles"):
+        fwd.downloadCandles("ADAUSDT", 1499 * HOUR_MS)
 
 
 def test_a_candle_missing_in_one_candidate_is_left_out_of_both(market):
