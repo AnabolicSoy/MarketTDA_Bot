@@ -637,3 +637,16 @@ def test_report_without_the_sample_arrays_still_predicts(capsys):
     lines = report(capsys)
     assert "m can not be evaluated".split() in [line[:5] for line in lines]
     assert lines[-1][:3] == ["m", ":", "DP"]
+
+
+def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch):
+    # As with an import of 1h only: the 15m candles are missing, and the reason is shown in the place of that model
+    fill_processed(predictable_candles(100))
+    train_model = nnm.TrainModel
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
+    dsh.DeleteLibrary_SQL("proc_Ord0_Data_15m_s")
+    failed = nnm.ReportModels({"first": ("15m", ["P0"], 0, "DP"), "second": ("1h", ["P0"], 0, "DP")})
+    lines = capsys.readouterr().out.splitlines()
+    assert "first : no valid samples, import more days" in lines
+    assert lines[-1].startswith("second : DP")
+    assert failed == ["first"]

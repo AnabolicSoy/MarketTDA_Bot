@@ -9,6 +9,7 @@ import dataProcessingModule as dpm
 import clusterAnalysisModule as cam
 import TopologyModule as tpm
 import os 
+import sys
 from datetime import datetime,timezone
 from sklearn.linear_model import LinearRegression
 
@@ -725,6 +726,26 @@ def ReportModel(name):
     print(name, ":", prediction, "for the candle of", FormatTime( NextOpenTime( ReadMetaData(name)['modelTimeInerval'] ) ))
 
 
+# models : settings of TrainMissingModel by name , a model that fails shows the reason and does not stop the next ones
+# returns the names of the ones that failed
+
+def ReportModels(models):
+
+    failed = []
+
+    for name,settings in models.items():
+
+        try:
+            TrainMissingModel(name,*settings)
+            ReportModel(name)
+
+        except ValueError as error:
+            print(name, ":", error)
+            failed.append(name)
+
+    return failed
+
+
 if __name__ == "__main__":
 
     models = {     ## interval , inputs , past candles and output , the Q model has the least error on 1h , then the V model
@@ -735,7 +756,5 @@ if __name__ == "__main__":
         'DHL_15m_V' : ('15m',['V','T'] ,0,'DHL') ,
     }
 
-    for modelName,settings in models.items():
-
-        TrainMissingModel(modelName,*settings)
-        ReportModel(modelName)
+    if ReportModels(models):
+        sys.exit(1)
