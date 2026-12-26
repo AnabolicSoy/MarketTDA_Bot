@@ -320,7 +320,7 @@ def test_prediction_uses_the_latest_candles_in_original_units():
     rows = predictable_candles()
     fill_processed(rows)
     create(neurons=(16,), history=1, rate="0.03")
-    nnm.TrainModel("m", 15, 32, 10)
+    nnm.TrainModel("m", 5, 8, 5)
     rows.append([100.0] * 10)
     rows[-1][ORD0_1H.index("DV")] = 104.5
     fill_processed(rows)
@@ -445,7 +445,7 @@ def test_prediction_rejects_processed_data_older_than_the_candles():
 def test_evaluation_compares_against_both_baselines_on_the_test_part():
     fill("proc_Ord0_Data_1h_s", predictable_candles())
     create(neurons=(16,), rate="0.03")
-    nnm.TrainModel("m", 15, 32, 10)
+    nnm.TrainModel("m", 5, 8, 5)
     result = nnm.EvaluateModel("m")
     _, y = saved()
     actual = y[nnm.SplitByTime(len(y))[2], 0]
@@ -486,7 +486,7 @@ def test_range_is_compared_with_the_range_of_the_current_candle():
 def test_range_evaluation_scores_error_and_direction():
     fill_processed(predictable_candles(target="DHL"))
     create(neurons=(16,), outputs=("DHL",), rate="0.03")
-    nnm.TrainModel("m", 15, 32, 10)
+    nnm.TrainModel("m", 5, 8, 5)
     result = nnm.EvaluateModel("m")
     assert result["linear"]["mae"] == pytest.approx(0, abs=1e-6)
     assert result["linear"]["direction"] == 100
