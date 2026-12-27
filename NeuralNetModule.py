@@ -625,6 +625,9 @@ def PredictNextDay():
     if len(table) < minimumDays * 24:
         return None
 
+    if not np.isfinite(table[-1]).all():
+        raise ValueError("latest candles have invalid values")
+
     means,hours,week = np.split( table , [ len(rangeWindows) , len(rangeWindows) + 24 ] , axis = 1 )
 
     nextWeekday = hours @ np.arange(24).reshape(-1,1) / 24     ## part of the 24 hours in the weekday after the one of the first hour

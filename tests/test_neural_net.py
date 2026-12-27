@@ -650,6 +650,14 @@ def test_next_day_rejects_processed_data_older_than_the_candles():
         nnm.PredictNextDay()
 
 
+def test_next_day_says_when_the_latest_candles_are_invalid():
+    """Not a range of zero, what the limit at 100 makes of a missing value."""
+    ranges_by_hour(1300)
+    dsh.cursor.execute("UPDATE proc_Ord0_Data_1h_s SET DHL = NULL WHERE rowid = (SELECT max(rowid) FROM proc_Ord0_Data_1h_s)")
+    with pytest.raises(ValueError, match="latest candles have invalid values"):
+        nnm.PredictNextDay()
+
+
 # ---- PredictRunningHour
 
 def running_hour(*candles):
