@@ -344,14 +344,14 @@ def PredictRange(model):
     try:
         return nnm.PredictNextCandle(model)["DHL"]
 
-    except ValueError:
+    except ValueError as error:
 
         if model != 'DHL_1h_Q':
             raise
 
-        DHL = nnm.PredictNextCandle('DHL_1h_V')["DHL"] # does not need the 15m candles , fails too if they are not the problem
+        DHL = nnm.PredictNextCandle('DHL_1h_V')["DHL"] # does not need the 15m candles , fails too if the 1h candles are the problem
 
-        print("some of the last 168 hours have no 15m candles , 1h range predicted without them")
+        print("1h range predicted with DHL_1h_V :",error)
 
         return DHL
 

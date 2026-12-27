@@ -597,6 +597,19 @@ def test_clicks_during_the_last_step_of_a_job_are_handled_before_the_buttons_wor
     assert seen == [["disabled", "disabled"]]
 
 
+def test_range_of_1h_from_the_other_model_says_why(oracle, monkeypatch, capsys):
+    def predict(name):
+        if name == "DHL_1h_Q":
+            raise ValueError("model is missing : DHL_1h_Q")
+        return {"DHL": 101.234, "DP": 100}
+
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", predict)
+    assert oracle.PredictRange("DHL_1h_Q") == 101.234
+    output = capsys.readouterr().out
+    assert "model is missing : DHL_1h_Q" in output
+    assert "15m candles" not in output  # nothing is wrong with them
+
+
 def test_range_is_shown_without_the_model_of_the_price_change(oracle, monkeypatch, capsys):
     fake_predictions(oracle, monkeypatch, 101.234, 100)
     predict = oracle.nnm.PredictNextCandle
