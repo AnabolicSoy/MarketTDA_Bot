@@ -416,6 +416,21 @@ def test_training_says_when_the_candles_were_never_processed(types):
         nnm.BuildSamples("1h", types, 0, ["DHL"])
 
 
+@pytest.mark.parametrize("share", [0, 0.5])
+@pytest.mark.parametrize("file, read", [("metaData.txt", nnm.ReadMetaData), ("normalization.npz", nnm.LoadNormalization)])
+def test_damaged_file_of_a_model_is_named(tmp_path, file, read, share):
+    """The window goes on with the other intervals only after a ValueError."""
+    fill_processed(numbered(20, 10))
+    create()
+    np.savez("NN/m/normalization.npz", inputMean=np.zeros(10))
+    read("m")
+    path = tmp_path / "NN" / "m" / file
+    whole = path.read_bytes()
+    path.write_bytes(whole[:int(len(whole) * share)])
+    with pytest.raises(ValueError, match=f"{file} is damaged : m, delete the folder of the model and run"):
+        read("m")
+
+
 def test_network_whose_training_diverged_makes_no_prediction():
     """Not a range of zero, what the limit at 100 makes of a missing value."""
     ranges_by_hour(300)

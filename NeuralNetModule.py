@@ -359,13 +359,17 @@ def ReadMetaData(name):
 
         raise ValueError("model is missing : " + str(name) + ", run python NeuralNetModule.py")
 
-    with open(path) as f:
-        for line in f:
-            key,value = line.split(':',1)
-            metaData[key.strip()] = value.strip()
+    try:
+        with open(path) as f:
+            for line in f:
+                key,value = line.split(':',1)
+                metaData[key.strip()] = value.strip()
 
-    for key in ['neuronStructure_Array','dataType_Array','regressionMod','outputIndex_Array']:
-        metaData[key] = ast.literal_eval(metaData[key])
+        for key in ['neuronStructure_Array','dataType_Array','regressionMod','outputIndex_Array']:
+            metaData[key] = ast.literal_eval(metaData[key])
+
+    except (KeyError,ValueError,SyntaxError):
+        raise ValueError("metaData.txt is damaged : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
 
     return metaData
 
@@ -392,8 +396,12 @@ def LoadNormalization(name):
     if not os.path.exists(path):
         raise ValueError("model is not trained : " + str(name))
 
-    with np.load(path) as f:
-        return dict(f)
+    try:
+        with np.load(path) as f:
+            return dict(f)
+
+    except (EOFError,ValueError,OSError,zipfile.BadZipFile):
+        raise ValueError("normalization.npz is damaged : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
 
 
 # maxCycles : upper limit of epochs
