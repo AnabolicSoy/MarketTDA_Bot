@@ -366,7 +366,11 @@ def PredictInterval(interval): # the texts of ShowPrediction
     running = None
 
     if interval == '1h': # DP_1h has more error than "the price does not change"
-        priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
+        try:
+            priceChange = f"{nnm.PredictNextCandle('DP_1h')['DP'] - 100:+.2f} % (not reliable)"   # close against the previous close
+        except ValueError as error: # the range does not need it
+            print("1h price change :",error)
+
         running = nnm.PredictRunningHour(DHL)
 
     return nnm.NextOpenTime(candles) , RangeText(DHL,running) , priceChange

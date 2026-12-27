@@ -597,12 +597,27 @@ def test_clicks_during_the_last_step_of_a_job_are_handled_before_the_buttons_wor
     assert seen == [["disabled", "disabled"]]
 
 
+def test_range_is_shown_without_the_model_of_the_price_change(oracle, monkeypatch, capsys):
+    fake_predictions(oracle, monkeypatch, 101.234, 100)
+    predict = oracle.nnm.PredictNextCandle
+
+    def without_price_model(name):
+        if name == "DP_1h":
+            raise ValueError("model is missing : DP_1h")
+        return predict(name)
+
+    monkeypatch.setattr(oracle.nnm, "PredictNextCandle", without_price_model)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : --- "]
+    assert "1h price change : model is missing : DP_1h" in capsys.readouterr().out
+
+
 def test_interval_that_fails_does_not_hide_the_other_predictions(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     works = oracle.nnm.PredictNextCandle
 
     def predict(name):
-        if name == "DP_1h":
+        if name.startswith("DHL_1h"):
             raise ValueError("not enough candles")
         return works(name)
 
