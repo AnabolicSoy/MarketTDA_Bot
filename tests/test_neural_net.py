@@ -416,6 +416,15 @@ def test_training_says_when_the_candles_were_never_processed(types):
         nnm.BuildSamples("1h", types, 0, ["DHL"])
 
 
+def test_network_whose_training_diverged_makes_no_prediction():
+    """Not a range of zero, what the limit at 100 makes of a missing value."""
+    ranges_by_hour(300)
+    create(types=("V", "T"), outputs=("DHL",), loss="mse", rate="1e30")
+    nnm.TrainModel("m", 3, 32, 5)
+    with pytest.raises(ValueError, match="network gives invalid values : m, delete the folder of the model"):
+        nnm.PredictNextCandle("m")
+
+
 def test_missing_model_is_named():
     """The window goes on with the other intervals only after a ValueError."""
     with pytest.raises(ValueError, match="model is missing : m, run python NeuralNetModule.py"):

@@ -553,6 +553,9 @@ def PredictNextCandle(name):
 
     prediction = PredictSamples( name , inputRow.reshape(1,-1) )[0]
 
+    if not np.isfinite(prediction).all():     ## the training diverged
+        raise ValueError("network gives invalid values : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
+
     return { key : max( 100.0 , float(value) ) if key == 'DHL' else float(value) for key,value in zip(metaData['outputIndex_Array'],prediction) }   ## the high is never below the low
 
 
