@@ -479,6 +479,16 @@ def test_without_network_the_first_request_fails_at_once(binance, waits):
     assert waits == []
 
 
+@pytest.mark.parametrize("function", [dsh.ImportRawData, dsh.UpdateRawData])
+@pytest.mark.parametrize("status, headers, seconds", [(429, {"Retry-After": "7"}, 7), (503, {}, 1)])
+def test_first_request_is_tried_again_when_binance_is_busy(binance, waits, function, status, headers, seconds):
+    # any answer proves that there is a network, so it is not the case above
+    binance.faults = {1: FakeResponse("", status, headers)}
+    function(5, ["1h"], True)
+    assert open_times("1h") == expected_times("1h", 5)
+    assert sum(waits) == seconds and max(waits) <= 1
+
+
 def test_no_request_waits_for_ever(binance):
     # a connection that stays open without an answer would leave the import at the same candle count
     dsh.ImportRawData(5, ["1h"], True)

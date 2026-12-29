@@ -331,7 +331,10 @@ def Wait(seconds, onWait): # onWait is called every second
         onWait()
 
 
-def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries again after a passing failure, onWait is called every second meanwhile
+# tries again after a passing failure, onWait is called every second meanwhile
+# needsNetwork : without any answer it fails at once, the user does not wait to know that there is no network
+
+def GetBinancePatiently(path, params, spot_true_futures_false, onWait, needsNetwork=False):
 
     for plannedWait in RETRY_WAITS:
 
@@ -342,7 +345,7 @@ def GetBinancePatiently(path, params, spot_true_futures_false, onWait): # tries 
 
             wait = SecondsToWait(error, plannedWait)
 
-            if wait is None:
+            if wait is None or ( needsNetwork and error.response is None ):
                 raise
 
             print(f"{error} , trying again in {wait} s")
@@ -468,7 +471,7 @@ def GetImportWindow(days, spot_true_futures_false, onWait): # server time, so a 
 
     binanceSession.close()  # the connection of an import some hours ago can be dead without the program knowing. A new one opens by itself
 
-    now = GetBinance('/time', None, spot_true_futures_false)['serverTime']
+    now = GetBinancePatiently('/time', None, spot_true_futures_false, onWait, needsNetwork=True)['serverTime']
 
     # a stored candle is never downloaded again, so the last one has to be final. The longer candles end together with a 15m one
     Wait(FINAL_AFTER - now % INTERVAL_MS['15m'] // 1000, onWait)
