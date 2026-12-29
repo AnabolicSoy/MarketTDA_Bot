@@ -615,6 +615,23 @@ def test_nothing_changes_while_another_window_is_working(oracle, monkeypatch, jo
     assert button_states(oracle) == ["normal", "normal"]
 
 
+def test_another_window_does_not_start_between_the_steps_of_update_and_predict(oracle, monkeypatch):
+    steps = []
+
+    def step(name):
+        def run(*args, **kwargs):
+            with closing(sqlite3.connect(oracle.dsh.baseAdress + "/SQLite/market.db-busy", timeout=0, isolation_level=None)) as other:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    other.execute("BEGIN EXCLUSIVE")
+            steps.append(name)
+        return run
+
+    for name in ("RunImport", "ProcessAllData", "PredictCandle"):  # without their own locks
+        monkeypatch.setattr(oracle, name, step(name))
+    oracle.UpdateAndPredict()
+    assert steps == ["RunImport", "ProcessAllData", "PredictCandle"]
+
+
 def test_range_of_1h_from_the_other_model_says_why(oracle, monkeypatch, capsys):
     def predict(name):
         if name == "DHL_1h_Q":
