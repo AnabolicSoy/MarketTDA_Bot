@@ -389,10 +389,11 @@ def test_window_shrinks_to_fit_a_small_screen(oracle, button_commands, monkeypat
 
 
 @pytest.fixture
-def program(oracle, monkeypatch):
+def program(oracle, monkeypatch, capsys):
     """The names of the program after it ran as a script, with its real window, which is never shown."""
     monkeypatch.undo()  # the real buttons
     monkeypatch.setattr(oracle.uih.ctk.CTk, "mainloop", lambda root: None)
+    monkeypatch.setattr(os, "getcwd", lambda: "C:/\u65e5\u672c")
     with open(oracle.__file__, encoding="utf-8") as file:
         code = compile(file.read(), oracle.__file__, "exec")
     for attempt in range(5):
@@ -404,6 +405,7 @@ def program(oracle, monkeypatch):
             if attempt == 4 or "usable" not in str(error):
                 raise
             time.sleep(1)
+    assert capsys.readouterr().out.isascii()  # other letters, as in the name of a folder, can not always be written to a file
     yield names
     names["rootUI"].destroy()
 

@@ -8,8 +8,6 @@ import TopologyModule as tpm
 
 import NeuralNetModule as nnm
 
-import os
-
 from contextlib import contextmanager
 from datetime import datetime
 from threading import Thread
@@ -674,10 +672,6 @@ def DebugFunc_3():
 if __name__ == "__main__":
 
     rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict)
-
-    baseAdress = os.getcwd()
-
-    print(baseAdress)
 
     UpdateUI()
 
