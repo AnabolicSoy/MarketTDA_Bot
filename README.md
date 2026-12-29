@@ -59,4 +59,7 @@ touching this one:
     cd ../forward-test
     python forwardTestModule.py
 
+That code does not try a failed download again, it stops with a long error. Run it again then: the period is fixed, so
+starting over does not change the verdict.
+
 `DESIGN_RESULTS.md` says what came out of each idea in the two designs.
