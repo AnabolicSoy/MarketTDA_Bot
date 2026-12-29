@@ -235,6 +235,16 @@ def test_anomaly_detector_with_a_candle_without_trades():
     assert np.isnan(dpm.tradeCountAnomalyDetector(anomaly_rows([0, 0], [0, 0]))).all()
 
 
+@pytest.mark.parametrize("without", ["volume", "tradeCount"])
+def test_anomaly_detector_needs_both_changes_and_both_deviations(without):
+    def missing(complete, broken):
+        result = dpm.tradeCountAnomalyDetector(anomaly_rows(*((broken, complete) if without == "volume" else (complete, broken))))
+        return np.isnan(result).tolist()
+
+    assert missing([100, 200, 300, 400, 500], [10, 20, 0, 5, 9]) == [True, True, False, True, False]  # no change from zero
+    assert missing([100, 200, 300, 400], [0, 10, 20, 50]) == [True, True, True, False]  # one change has no deviation yet
+
+
 @pytest.mark.parametrize("function", ZERO_ORDER)
 def test_candle_without_trades_gives_no_infinity(function):
     rows = without_trades(make_candles(220, HOUR), 210)
@@ -419,6 +429,12 @@ def test_correlation_is_undefined_when_only_one_series_is_constant(value):
     for x, y in (([value] * 3, [1, 2, 3]), ([1, 2, 3], [value] * 3)):
         assert math.isnan(dpm.computeCov(x, y, True))
         assert dpm.computeCov(x, y, False) == pytest.approx(0)  # the covariance is defined
+
+
+def test_correlation_skips_the_positions_without_one_of_the_values():
+    x, y = [1, 2, 3, 4], [2, 1, 5, 9]
+    for incomplete in (([1, 2, np.nan, 3, 4], [2, 1, 7, 5, 9]), ([1, 2, 7, 3, 4], [2, 1, np.nan, 5, 9])):
+        assert dpm.computeCov(*incomplete, True) == dpm.computeCov(x, y, True)
 
 
 def test_two_pairs_are_enough_for_a_correlation():
