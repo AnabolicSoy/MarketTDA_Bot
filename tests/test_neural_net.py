@@ -415,7 +415,7 @@ def test_damaged_file_of_a_model_is_named(tmp_path, file, read, share):
     """The window goes on with the other intervals only after a ValueError."""
     fill_processed(numbered(20, 10))
     create()
-    np.savez("NN/m/normalization.npz", inputMean=np.zeros(10))
+    np.savez("NN/m/normalization.npz", **dict.fromkeys(["inputMean", "inputStd", "outputMean", "outputStd"], np.ones(10)))
     read("m")
     path = tmp_path / "NN" / "m" / file
     whole = path.read_bytes()
@@ -438,6 +438,22 @@ def test_damaged_network_is_named(tmp_path, damage):
         path.unlink()
     with pytest.raises(ValueError, match="modelData.keras is missing or damaged : m, delete the folder of the model and run"):
         nnm.RunNetwork("m", np.zeros((1, 10)))
+
+
+@pytest.mark.parametrize("file, read", [("modelData.keras", lambda name: nnm.RunNetwork(name, np.zeros((1, 10)))),
+                                        ("normalization.npz", nnm.LoadNormalization)])
+def test_damage_in_the_list_of_the_file_is_named_too(tmp_path, file, read):
+    """The end of a zip lists its parts: a wrong name or way to compress there gives other errors than a wrong value."""
+    fill_processed(numbered(20, 10))
+    create()
+    np.savez("NN/m/normalization.npz", **dict.fromkeys(["inputMean", "inputStd", "outputMean", "outputStd"], np.ones(10)))
+    path = tmp_path / "NN" / "m" / file
+    whole = path.read_bytes()
+    entry = whole.rindex(b"PK\x01\x02")  # of the last part
+    for position, value in [(entry + 10, 8), (entry + 10, 12), (entry + 10, 14), (entry + 10, 99), (entry + 46, 0)]:
+        path.write_bytes(whole[:position] + bytes([value]) + whole[position + 1:])
+        with pytest.raises(ValueError, match=f"{file} is .*damaged : m, delete the folder of the model and run"):
+            read("m")
 
 
 def test_network_whose_training_diverged_makes_no_prediction():
