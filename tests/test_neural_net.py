@@ -563,6 +563,24 @@ def test_prediction_says_when_the_15m_candles_are_missing(quarters):
         nnm.PredictNextCandle("m")
 
 
+@pytest.mark.parametrize("count, invalid, message", [(100, False, "not enough candles, import more days"),
+                                                     (300, True, "latest candles have invalid values")])
+def test_wrong_1h_candles_are_not_blamed_on_the_15m_ones(count, invalid, message):
+    def store(hours):
+        ranges_by_hour(hours)
+        fill("rawData_15m_s", [[1, 101, 100, 1, 1, 1, 1, i * 900_000] for i in range(hours * 4)])
+
+    store(300)
+    create(types=("V", "Q", "T"), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 32, 5)
+    store(count)
+    if invalid:
+        with dsh.dataBase:
+            dsh.cursor.execute("UPDATE proc_Ord0_Data_1h_s SET DHL = NULL WHERE rowid = (SELECT MAX(rowid) FROM proc_Ord0_Data_1h_s)")
+    with pytest.raises(ValueError, match=message):
+        nnm.PredictNextCandle("m")
+
+
 def test_predicted_range_is_never_negative(monkeypatch):
     fill_processed(predictable_candles(100))
     create(outputs=("DHL", "DP"))
