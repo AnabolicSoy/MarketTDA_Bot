@@ -1,5 +1,4 @@
 
-from tkinter import LAST
 import requests as req
 
 

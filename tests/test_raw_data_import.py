@@ -135,6 +135,13 @@ def test_script_of_another_folder_uses_the_current_one(folders):
     assert not (program / "SQLite").exists()
 
 
+def test_programs_without_a_window_do_not_need_tkinter(tmp_path):
+    # some installations of Python do not have it
+    code = "import sys; sys.modules['tkinter'] = None; import backtestModule, clusterAnalysisModule, forwardTestModule, NeuralNetModule"
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(dsh.__file__))
+    subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, check=True, capture_output=True)
+
+
 def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):
     # Also covers a fresh clone, where the SQLite folder does not exist
     code = "import dataSourceHandler"
