@@ -1,4 +1,6 @@
 import os
+import runpy
+import sys
 
 import numpy as np
 import pytest
@@ -324,6 +326,20 @@ def test_a_refusal_of_binance_is_a_sentence_too(monkeypatch, status):
     monkeypatch.setattr(bt.dsh.binanceSession, "get", lambda *_, **__: refused)
     with pytest.raises(SystemExit, match="The candles could not be downloaded: .+"):
         fwd.main()
+
+
+@pytest.mark.parametrize("option, code", [("--help", 0), ("--other", 2)])
+def test_options_do_not_start_the_test(monkeypatch, capsys, option, code):
+    """Asking for help would otherwise show the provisional numbers."""
+    def download(*_, **__):
+        raise AssertionError("the test started")
+
+    monkeypatch.setattr(bt.dsh.binanceSession, "get", download)
+    monkeypatch.setattr(sys, "argv", ["forwardTestModule.py", option])
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(fwd.__file__, run_name="__main__")
+    assert end.value.code == code
+    assert "forward-test-plan" in capsys.readouterr().out or code == 2
 
 
 def test_a_passing_failure_of_the_clock_is_tried_again(market, monkeypatch):

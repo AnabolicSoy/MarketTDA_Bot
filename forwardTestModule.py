@@ -25,6 +25,7 @@ The candles come from the public Binance endpoint and are not stored. Nothing he
 needs exchange keys.
 """
 
+import argparse
 import os
 from math import erfc, sqrt
 
@@ -220,4 +221,6 @@ def main():
 
 
 if __name__ == "__main__":
+    # there are no options, but asking for help must not show the provisional numbers
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     main()
