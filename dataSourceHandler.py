@@ -662,7 +662,14 @@ def ExcelDataDebug(array):
     wb.close()  # ExcelDataDebug
 
 
-startupSQLiteDataSources()
+try:
+    startupSQLiteDataSources()
+
+except sql.OperationalError:  # in use by another program, or it can not be written
+    raise
+
+except sql.DatabaseError as error:
+    raise RuntimeError(f"{baseAdress}/SQLite/market.db is damaged ({error}), move it to another folder and import the candles again") from error
 
 
 print(" > initialize Data Source Handler ")

@@ -166,6 +166,17 @@ def test_startup_creates_raw_tables_with_unique_open_time_last(tmp_path):
     db.close()
 
 
+def test_damaged_database_is_named_at_the_start_and_kept(tmp_path):
+    (tmp_path / "SQLite").mkdir()
+    path = tmp_path / "SQLite" / "market.db"
+    path.write_bytes(b"not a database " * 100)
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(dsh.__file__))
+    start = subprocess.run([sys.executable, "-c", "import dataSourceHandler"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    last_line = start.stderr.strip().splitlines()[-1]
+    assert "market.db is damaged" in last_line and "move it to another folder and import the candles again" in last_line
+    assert path.read_bytes() == b"not a database " * 100
+
+
 @pytest.mark.parametrize("tables_left", [1, 10, 19])
 def test_start_completes_a_database_that_an_old_version_left_unfinished(binance, tmp_path, monkeypatch, tables_left):
     # Before the tables were created all at once, closing the first start left some of them, without any row
