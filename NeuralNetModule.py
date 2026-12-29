@@ -400,7 +400,10 @@ def LoadNormalization(name):
         with np.load(path) as f:
             return { key : f[key] for key in ['inputMean','inputStd','outputMean','outputStd'] }
 
-    except (PermissionError,MemoryError):     ## the file can be fine
+    except PermissionError:     ## the file can be fine , here and without memory
+        raise ValueError("normalization.npz is in use by another program : " + str(name) + ", try again")
+
+    except MemoryError:
         raise
 
     except Exception:     ## each kind of damage has its own
@@ -501,7 +504,10 @@ def IsWhole(modelPath):
         with zipfile.ZipFile(modelPath) as model:
             return model.testzip() is None and { "config.json" , "model.weights.h5" } <= set( model.namelist() )
 
-    except (PermissionError,MemoryError):     ## the file can be fine
+    except PermissionError:     ## the file can be fine , here and without memory
+        raise ValueError(os.path.basename(modelPath) + " is in use by another program : " + os.path.basename( os.path.dirname(modelPath) ) + ", try again")
+
+    except MemoryError:
         raise
 
     except Exception:     ## each kind of damage has its own

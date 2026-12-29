@@ -456,21 +456,22 @@ def test_damage_in_the_list_of_the_file_is_named_too(tmp_path, file, read):
             read("m")
 
 
-@pytest.mark.parametrize("error", [PermissionError, MemoryError])
+@pytest.mark.parametrize("error, shown, message", [(PermissionError, ValueError, "is in use by another program : m, try again"),
+                                                   (MemoryError, MemoryError, "no memory")])
 @pytest.mark.parametrize("file, read", [("modelData.keras", lambda name: nnm.RunNetwork(name, np.zeros((1, 10)))),
                                         ("normalization.npz", nnm.LoadNormalization)])
-def test_file_that_only_can_not_be_opened_now_is_not_called_damaged(monkeypatch, file, read, error):
+def test_file_that_only_can_not_be_opened_now_is_not_called_damaged(monkeypatch, file, read, error, shown, message):
     """The advice for a damaged file deletes the model, and this one can be fine."""
     fill_processed(numbered(20, 10))
     create()
     np.savez("NN/m/normalization.npz", inputMean=np.zeros(10))
 
     def busy(*args, **kwargs):
-        raise error("in use")
+        raise error("no memory")
 
     monkeypatch.setattr(nnm.zipfile, "ZipFile", busy)
     monkeypatch.setattr(nnm.np, "load", busy)
-    with pytest.raises(error, match="in use"):
+    with pytest.raises(shown, match=message):
         read("m")
 
 
