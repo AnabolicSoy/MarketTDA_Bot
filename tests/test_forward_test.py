@@ -199,6 +199,7 @@ def test_skill_is_told_from_luck(plan, skill, expected):
     ({"skillPValue": 0.05}, "luck"),
     ({"netReturn": 0.0}, "no money"),
     ({"skillPValue": np.nan}, "luck"),
+    ({"netReturn": np.nan}, "no money"),
 ])
 def test_a_signal_needs_skill_and_profit(change, reason):
     hasSignal, reasons = fwd.verdict([{"trades": 30, "skillPValue": 0.049, "netReturn": 0.01, **change}] * 3)

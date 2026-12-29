@@ -444,6 +444,11 @@ def test_drawdown_counts_a_loss_from_the_first_candle():
     assert result["maxDrawdown"] == pytest.approx(0.2)
 
 
+def test_drawdown_is_measured_from_the_highest_value_before_it():
+    result = bt.computeMetrics(np.ones(3, bool), np.array([-0.2, 1.0, -0.1]), 0, 365)  # 1, 0.8, 1.6, 1.44
+    assert result["maxDrawdown"] == pytest.approx(0.2)
+
+
 def test_sharpe_is_undefined_without_trades():
     result = bt.computeMetrics(np.zeros(3, bool), np.array([0.1, -0.1, 0.1]), 0.001, 365)
     assert (result["trades"], result["netReturn"]) == (0, 0)
@@ -725,6 +730,7 @@ def test_funding_features_never_use_later_settlements():
     (None, "needs the funding"),
     ([], "needs the funding"),
     (settlements(20), "end before"),  # days older than the newest candle
+    (settlements(57), "end before"),  # 32 hours older
 ])
 def test_funding_input_without_up_to_date_rates_is_rejected(funding, message):
     with pytest.raises(ValueError, match=message):
