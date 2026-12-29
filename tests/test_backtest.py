@@ -242,6 +242,28 @@ def test_each_seed_stops_early_and_keeps_its_best_weights(networks, monkeypatch)
         assert kept[seed] == pytest.approx(losses[:stop + 1].min())
 
 
+def test_predictions_are_around_the_average_of_the_targets(networks, pattern):
+    trainX, trainY, testX, actual = pattern
+    predicted = networks.fitPredict(trainX, trainY + 3, testX)
+    np.testing.assert_allclose(predicted, [actual + 3] * 2, atol=0.03)
+
+
+def test_a_seed_that_stopped_does_not_change_while_the_others_go_on(networks, pattern, monkeypatch):
+    patience, epochs = networks.settings.patience, []
+    lossOf = [{1: 1, patience + 2: 0.5}, {1: 3, 2: 2, 3: 1}]  # the first seed gets better one epoch too late
+
+    def trainEpoch(*_):
+        epochs.append(len(epochs) + 1)
+        networks.model.set_weights([np.full_like(weight, epochs[-1]) for weight in networks.model.get_weights()])
+
+    monkeypatch.setattr(networks, "_trainEpoch", trainEpoch)
+    monkeypatch.setattr(networks, "_losses", lambda *_: np.array([losses.get(epochs[-1], 9) for losses in lossOf]))
+    networks.fitPredict(*pattern[:3])
+    assert len(epochs) == 3 + patience
+    for weight in networks.model.get_weights():
+        assert (weight[0] == 1).all() and (weight[1] == 3).all()
+
+
 # ---- inputs and horizon
 
 def test_no_input_uses_anything_after_the_decision_candle():
