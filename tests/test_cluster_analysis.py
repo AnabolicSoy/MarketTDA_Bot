@@ -90,6 +90,15 @@ def test_one_extreme_candle_does_not_take_a_cluster_for_itself():
     assert np.bincount(labels).min() > 1
 
 
+def test_one_extreme_value_does_not_hide_the_differences_of_its_column():
+    # It would make the scale of the column so large that the other candles would look alike in it
+    rng = np.random.default_rng(0)
+    data = np.column_stack([rng.uniform(0, 1, 200), rng.normal(0, 0.1, 200) + np.arange(200) % 2 * 10])
+    data[0, 1] = -1e6
+    labels = cam.AssignClusters(cam.FitClusters(data), data)
+    assert set(labels[2::2]).isdisjoint(labels[1::2])
+
+
 def test_constant_column_is_harmless():
     data = np.column_stack([blobs(90, THREE), np.full(90, 7.0)])
     assert len(cam.FitClusters(data)["centroids"]) == 3

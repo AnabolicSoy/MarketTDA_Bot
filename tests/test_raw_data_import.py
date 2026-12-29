@@ -531,6 +531,21 @@ def test_only_one_program_works_at_a_time():
                 other.execute("BEGIN EXCLUSIVE")
 
 
+def test_a_broken_disk_is_not_called_another_window(monkeypatch):
+    class Broken:
+        def execute(self, command):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        def close(self):
+            pass
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dsh.sql, "connect", lambda *_, **__: Broken())
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            with dsh.OnlyThisProgram():
+                pytest.fail("without the lock another window could write too")
+
+
 def test_program_that_fails_leaves_the_others_work():
     with pytest.raises(SystemExit):
         with dsh.OnlyThisProgram():
