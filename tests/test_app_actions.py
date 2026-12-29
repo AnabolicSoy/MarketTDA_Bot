@@ -876,6 +876,15 @@ def test_first_debug_button_asks_for_the_processing_it_shows(oracle):
         oracle.DebugFunc_1()
 
 
+@pytest.mark.parametrize("missing", ["1h", "15m"])
+def test_first_debug_button_asks_for_the_candles_it_compares(oracle, monkeypatch, missing):
+    monkeypatch.setattr(oracle.plt, "show", lambda: pytest.fail("an empty chart"))
+    oracle.dsh.DeleteLibrary_SQL(f"rawData_{missing}_s")
+    oracle.ProcessAllData()
+    with pytest.raises(ValueError, match=f"there are no {missing} candles, import data first"):
+        oracle.DebugFunc_1()
+
+
 @pytest.mark.parametrize("error", ["ConnectionError", "Timeout"])
 def test_import_without_internet_is_explained(oracle, monkeypatch, error):
     def download():

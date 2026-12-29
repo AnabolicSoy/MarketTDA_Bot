@@ -498,6 +498,9 @@ def ShowPanels(fig,axs,title,panelTitles): # one title per panel , all of them b
 
 def DebugFunc_1():
 
+    for interval in ['1h','15m']: # it compares both
+        RequireCandles([interval])
+
     # the values stored by the last Process Data, already matched by candle time
     stored = dsh.GetDataArray_SQL_AllCols("nestedVertexComputation_1h_15min_s")
 
