@@ -160,6 +160,8 @@ def test_luck_is_the_chance_of_drawing_directions_that_fit_as_well():
     predictions = returns * np.repeat([-1, 1], [4, 12])  # wrong in 4 of the 16 hours
     # drawn at random, right minus wrong has a standard deviation of 4 and here it is 8: chance above 2 deviations
     assert fwd.skill([predictions], [returns]) == pytest.approx((0.5, 0.0227501), rel=1e-5)
+    # wrong as often as that is not skill, luck nearly always does better
+    assert fwd.skill([-predictions], [returns]) == pytest.approx((-0.5, 1 - 0.0227501), rel=1e-5)
 
 
 def test_knowing_which_hours_are_volatile_is_not_skill():
