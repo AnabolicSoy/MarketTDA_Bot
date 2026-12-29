@@ -830,6 +830,15 @@ def test_command_line_explains_that_binance_refused_the_funding(monkeypatch, sta
         bt.main(["--inputs", "P0,F"])
 
 
+def test_command_line_explains_a_web_page_instead_of_the_funding(monkeypatch):
+    answer = bt.dsh.req.Response()
+    answer.status_code, answer._content = 200, b"<html>Welcome to the hotel</html>"
+    monkeypatch.setattr(bt.dsh.req.Session, "request", lambda *args, **kwargs: answer)
+    monkeypatch.setattr(bt.dsh, "GetDataArray_SQL_AllCols", lambda table: candles(700))
+    with pytest.raises(SystemExit, match="could not be downloaded: .* not the one of Binance, .* login in the browser$"):
+        bt.main(["--inputs", "P0,F"])
+
+
 def test_funding_history_shorter_than_a_week_has_no_weekly_mean():
     rows = candles(24, start=MONDAY)
     funding = [(MONDAY, 0.5), (MONDAY + EIGHT_HOURS, 0.25)]

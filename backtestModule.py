@@ -617,6 +617,9 @@ def main(arguments=None):
         lastClose = rows[-1][7] + DAY_MS // CANDLES_PER_DAY[settings.interval]
         try:
             funding = fetchFundingRates(rows[0][7] - FUNDING_LEAD, lastClose)
+        except dsh.req.exceptions.JSONDecodeError:
+            raise SystemExit("The funding rates could not be downloaded: the answer was not the one of Binance, "
+                             "this network can be asking for a login in the browser")
         except dsh.req.RequestException as error:
             raise SystemExit(f"The funding rates could not be downloaded: {error}")
         print(f"Funding rates downloaded: {len(funding)}")
