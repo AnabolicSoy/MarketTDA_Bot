@@ -732,6 +732,8 @@ def test_funding_input_without_up_to_date_rates_is_rejected(funding, message):
 
 
 class FakeResponse:
+    status_code = 200
+
     def __init__(self, payload):
         self.payload = payload
 
