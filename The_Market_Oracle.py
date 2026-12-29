@@ -121,6 +121,13 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
             raise ConnectionError(f"{error}. The stored candles did not change") from error
         except (dsh.req.ConnectionError, dsh.req.Timeout) as error:
             raise ConnectionError("Binance did not answer, check the internet connection. The stored candles did not change") from error
+        except dsh.req.HTTPError as error: # after trying again, unless it is no use
+            status = error.response.status_code if error.response is not None else 0
+            if status != 429 and status < 500:
+                raise
+            raise ConnectionError(f"Binance is busy ({status}), try again later. The stored candles did not change") from error
+        except dsh.req.RequestException as error: # damaged, or a web page instead of the data
+            raise ConnectionError("The answer was not the one of Binance, this network can be asking for a login in the browser. The stored candles did not change") from error
         finally:
             dsh.onPage,dsh.GetBinance = previousOnPage,previousGetBinance # Run Import
 

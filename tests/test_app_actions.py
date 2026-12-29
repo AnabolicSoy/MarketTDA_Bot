@@ -909,6 +909,25 @@ def test_refusal_of_binance_is_explained(oracle, monkeypatch):
     assert button_states(oracle) == ["normal", "normal"]
 
 
+@pytest.mark.parametrize("status, body, shown_type, sentence", [
+    (429, b"", ConnectionError, "^Binance is busy .429., try again later. The stored candles did not change$"),
+    (503, b"", ConnectionError, "^Binance is busy .503., try again later. The stored candles did not change$"),
+    (200, b"<html>Welcome to the hotel</html>", ConnectionError, "can be asking for a login in the browser. The stored candles did not change$"),
+    (400, b"", None, "400 Client Error"),  # an error of this program, its details help to find it
+])
+def test_answer_without_candles_is_explained(oracle, monkeypatch, status, body, shown_type, sentence):
+    def answer(session, method, url, **kwargs):
+        response = oracle.dsh.req.Response()
+        response.status_code, response._content = status, body
+        return response
+
+    monkeypatch.setattr(oracle.dsh.req.Session, "request", answer)
+    with pytest.raises(Exception, match=sentence) as shown:
+        run_import(oracle, monkeypatch, lambda: oracle.dsh.GetBinance("/time", None, True))
+    assert shown.type is (shown_type or oracle.dsh.req.HTTPError)
+    assert button_states(oracle) == ["normal", "normal"]
+
+
 def test_error_with_a_sentence_for_the_user_is_shown_without_its_type(oracle, monkeypatch):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
