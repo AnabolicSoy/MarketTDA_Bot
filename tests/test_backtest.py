@@ -403,6 +403,15 @@ def test_noise_margin_is_the_usual_one_when_every_candle_is_alike():
     assert bt.correlationNoise(predicted, returns, 1) == pytest.approx(2 / np.sqrt(20000), rel=0.03)
 
 
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("constant", [0.0, 0.1])  # the mean of many 0.1 is not exactly 0.1
+def test_constant_predictions_or_returns_have_no_correlation(constant):
+    varied, same = np.random.default_rng(0).normal(size=1000), np.full(1000, constant)
+    for predicted, returns in ((same, varied), (varied, same)):
+        assert np.isnan(bt.correlation(predicted, returns))
+        assert np.isnan(bt.correlationNoise(predicted, returns, 4))
+
+
 # ---- trading rule and costs
 
 def test_buys_only_when_the_predicted_rise_pays_both_fees():

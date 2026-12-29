@@ -526,6 +526,15 @@ def test_statistics_of_a_cluster_need_a_minimum_of_candles(count, known):
 
 
 @pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("count", [0, 1])
+def test_a_single_pair_of_candles_or_none_has_no_correlation(count):
+    values = np.random.default_rng(0).normal(size=(50, 2))
+    correlation, margin, pairs = cam.NextCandleCorrelation(values, np.arange(50) < count, 10)
+    assert pairs == count
+    assert np.isnan(correlation).all() and np.isnan(margin).all()
+
+
+@pytest.mark.filterwarnings("error")
 def test_correlation_has_no_margin_in_a_single_week():
     values = np.random.default_rng(0).normal(size=(100, 2))
     correlation, margin, _ = cam.NextCandleCorrelation(values, np.ones(100, bool), 100)
