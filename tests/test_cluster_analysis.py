@@ -648,6 +648,18 @@ def test_workbook_colours_are_the_ones_of_its_notes(tmp_path):
     assert "60 training and 20 test candles" in book["S0 0"]["A1"].value
 
 
+def test_deviation_without_a_reference_or_of_a_constant_has_no_colour(tmp_path):
+    groups = {}
+    for name, std in (("All", [0, 1, 0.5]), ("S0 0", [0, 0, 1])):
+        period = {"std": np.array(std, float), "pairs": 50, "correlation": np.zeros((3, 3)), "margin": np.ones((3, 3))}
+        groups[name] = {"training": period, "test": period}
+    cam.SaveIndicatorWorkbook(tmp_path / "x.xlsx", list("abc"), groups)
+    sheet = openpyxl.load_workbook(tmp_path / "x.xlsx")["STD"]
+    first = next(row[0].row for row in sheet.iter_rows() if row[0].value == "Training") + 1
+    fills = [sheet.cell(row, 3).fill for row in range(first, first + 3)]
+    assert [fill.fgColor.rgb[2:] if fill.fill_type else None for fill in fills] == [None, None, "6FB0F2"]
+
+
 def test_workbook_numbers_can_be_compared_along_a_row(tmp_path):
     std = np.array([[1.44e-6, 2.5e-5], [0.00144, 0.5], [0.0144, 0.5], [0.144, 1440], [0, np.nan]])
     groups = {}
