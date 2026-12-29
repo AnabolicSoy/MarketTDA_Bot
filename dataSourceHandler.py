@@ -78,6 +78,7 @@ def startupSQLiteDataSources():
 
     if all( HasPeriodStart(cursor_,f"persistenceDistance_{period}") for period in ('1d','1w') ):   # the last tables to be created
         print("SQL main tables already exist")   # only read until here, so another program can be using the database
+        dataBase.close()
         return
 
     cursor_.execute("BEGIN IMMEDIATE")   # all the tables or none, if the program closes half-way. A second program waits for the first
@@ -209,7 +210,9 @@ def startupSQLiteDataSources():
 
          dataBase.commit()
 
-         print("SQL main tables already exist")  # startupSQLiteDataSources
+         print("SQL main tables already exist")
+
+    dataBase.close()  # startupSQLiteDataSources
 
 
 
