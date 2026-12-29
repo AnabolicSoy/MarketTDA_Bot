@@ -41,13 +41,14 @@ def test_process_all_data_fills_weekly_distances(oracle):
 
 
 def test_old_persistence_tables_are_upgraded(oracle):
-    cur = sqlite3.connect(":memory:").cursor()
-    for period in ("1d", "1w"):
-        cur.execute(f"CREATE TABLE persistenceDistance_{period}(aproxBottleneckDistance)")
-    oracle.dsh.UpgradePersistenceTables(cur)
-    cur.execute("INSERT INTO persistenceDistance_1w VALUES (1,2,3,4,5,6,7,8)")
-    oracle.dsh.UpgradePersistenceTables(cur)  # an up to date table keeps its rows
-    assert cur.execute("SELECT periodStart,periodEnd FROM persistenceDistance_1w").fetchall() == [(1, 2)]
+    with closing(sqlite3.connect(":memory:")) as connection:
+        cur = connection.cursor()
+        for period in ("1d", "1w"):
+            cur.execute(f"CREATE TABLE persistenceDistance_{period}(aproxBottleneckDistance)")
+        oracle.dsh.UpgradePersistenceTables(cur)
+        cur.execute("INSERT INTO persistenceDistance_1w VALUES (1,2,3,4,5,6,7,8)")
+        oracle.dsh.UpgradePersistenceTables(cur)  # an up to date table keeps its rows
+        assert cur.execute("SELECT periodStart,periodEnd FROM persistenceDistance_1w").fetchall() == [(1, 2)]
 
 
 def test_first_start_can_be_repeated_after_it_was_interrupted(oracle, tmp_path, monkeypatch):
