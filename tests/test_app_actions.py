@@ -361,7 +361,7 @@ def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_comm
     labels = oracle.uih.createUI(*[None] * 9, "predict", "update and predict")[-1]
     assert button_commands["Predict Next Candle"] == "predict"
     assert button_commands["Update and Predict"] == "update and predict"
-    assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 3, "15m": 2}
+    assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 4, "15m": 2}  # 1h has a note below the frame
 
 
 @pytest.mark.parametrize("screen_width, expected", [(1920, []), (1440, []), (1080, [0.75, 0.75])])
@@ -440,7 +440,7 @@ def prediction_texts(oracle, interval="1h"):
 
 HOUR = 3_600_000
 RANGE_TEXT = r" Range : \d+\.\d\d % \(80% : \d+\.\d\d to \d+\.\d\d\) "
-NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- "]
+NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- ", ""]
 
 
 def assert_no_prediction(oracle):
@@ -474,6 +474,7 @@ def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
         " Candle : 2026-01-05 01:00 UTC (closed) ",
         " Range : 1.23 % (80% : 0.68 to 2.34) ",
         " Price change : -0.05 % (not reliable) ",
+        "",
     ]
     # the 240 candles of 15 minutes start at 01/01/1970
     assert prediction_texts(oracle, "15m") == [" Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.46 % (80% : 0.25 to 0.87) "]
@@ -604,7 +605,13 @@ def test_range_of_1h_from_the_other_model_says_why(oracle, monkeypatch, capsys):
         return {"DHL": 101.234, "DP": 100}
 
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", predict)
-    assert oracle.PredictRange("DHL_1h_Q") == 101.234
+    monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: 103)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : +0.00 % (not reliable) ",
+                                            "simpler model used, see the terminal"]
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[3] == ""  # not left there when the model is back
     output = capsys.readouterr().out
     assert "model is missing : DHL_1h_Q" in output
     assert "15m candles" not in output  # nothing is wrong with them
@@ -621,7 +628,7 @@ def test_range_is_shown_without_the_model_of_the_price_change(oracle, monkeypatc
 
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", without_price_model)
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : --- "]
+    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : --- ", ""]
     assert "1h price change : model is missing : DP_1h" in capsys.readouterr().out
 
 
@@ -658,7 +665,7 @@ def test_trained_models_of_the_project_predict_the_next_candle(oracle, project_m
     store_1h_candles(oracle, 1_767_571_200_000)
     oracle.ProcessAllData()
     oracle.PredictCandle()
-    _, candle_range, price = prediction_texts(oracle)
+    _, candle_range, price, _ = prediction_texts(oracle)
     assert re.fullmatch(RANGE_TEXT, candle_range)
     assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, "15m")[1])
     assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", price)
@@ -739,7 +746,7 @@ def test_update_and_predict_starts_from_the_new_candles(oracle, project_models, 
 
     press_update_and_predict(oracle, monkeypatch, download)
     assert calls == [(50, ["1d", "1h", "15m"], True)]
-    candle, candle_range, _ = prediction_texts(oracle)
+    candle, candle_range, *_ = prediction_texts(oracle)
     assert candle == " Candle : 2026-01-05 01:00 UTC (closed) "
     assert re.fullmatch(RANGE_TEXT, candle_range)
 

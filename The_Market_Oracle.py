@@ -307,11 +307,11 @@ def CandleText(interval,openTime):
     return f" {start} : {nnm.FormatTime(openTime)}{' (closed)' if closed else ''} "
 
 
-def ShowPrediction(interval,openTime = None,candleRange = "---",priceChange = "---"): # only 1h has a line for the price
+def ShowPrediction(interval,openTime = None,candleRange = "---",priceChange = "---",note = ""): # only 1h has a line for the price and the note
 
     shownCandles[interval] = openTime
 
-    texts = [ CandleText(interval,openTime) , f" Range : {candleRange} " , f" Price change : {priceChange} " ]
+    texts = [ CandleText(interval,openTime) , f" Range : {candleRange} " , f" Price change : {priceChange} " , note ]
 
     for label,text in zip(lb_prediction[interval],texts):
         label.configure(text = text)
@@ -336,13 +336,13 @@ def ClearPredictions():
         ShowPrediction(interval)
 
 
-def PredictRange(model):
+def PredictRange(model): # and a note if it is not from that model
 
     if model is None:
-        return nnm.PredictNextDay()
+        return nnm.PredictNextDay() , ""
 
     try:
-        return nnm.PredictNextCandle(model)["DHL"]
+        return nnm.PredictNextCandle(model)["DHL"] , ""
 
     except ValueError as error:
 
@@ -353,14 +353,14 @@ def PredictRange(model):
 
         print("1h range predicted with DHL_1h_V :",error)
 
-        return DHL
+        return DHL , "simpler model used, see the terminal"
 
 
 def PredictInterval(interval): # the texts of ShowPrediction
 
     candles,model = RANGE_MODELS[interval]
 
-    DHL = PredictRange(model)
+    DHL,note = PredictRange(model)
 
     priceChange = "---"
     running = None
@@ -373,7 +373,7 @@ def PredictInterval(interval): # the texts of ShowPrediction
 
         running = nnm.PredictRunningHour(DHL)
 
-    return nnm.NextOpenTime(candles) , RangeText(DHL,running) , priceChange
+    return nnm.NextOpenTime(candles) , RangeText(DHL,running) , priceChange , note
 
 
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
