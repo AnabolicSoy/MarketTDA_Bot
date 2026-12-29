@@ -201,6 +201,27 @@ def test_missing_values_count_as_the_training_average(networks, pattern):
     np.testing.assert_allclose(predicted, networks.fitPredict(trainX, trainY, filled), atol=1e-6)
 
 
+def test_network_is_given_scaled_values(networks, monkeypatch):
+    rng = np.random.default_rng(0)
+    x, y = rng.normal(50, 20, (1000, 3)), rng.normal(3, 0.01, 1000)
+    x[::4, 1], x[:, 2] = np.nan, 7  # one input with holes and a constant one
+    x[800:] += 1000  # the newest fifth only decides when to stop, its values do not count for the scale
+    predict, given = networks._predict, {}
+    monkeypatch.setattr(networks, "_trainEpoch", lambda x, y, batches: given.update(x=x.numpy(), y=y.numpy()))
+    monkeypatch.setattr(networks, "_losses", lambda x, y: given.update(checkX=x.numpy(), checkY=y.numpy()) or np.ones(2))
+    monkeypatch.setattr(networks, "_predict", lambda x: given.update(testX=x.numpy()) or predict(x))
+    networks.fitPredict(x, y, np.array([[50, np.nan, 7], [-1e6, 50, 7]]))
+
+    known = np.arange(800) % 4 > 0
+    np.testing.assert_allclose(given["x"][:, 0], (x[:800, 0] - x[:800, 0].mean()) / x[:800, 0].std(), atol=1e-5)
+    np.testing.assert_allclose([given["x"][known, 1].mean(), given["x"][known, 1].std()], [0, 1], atol=1e-5)
+    assert not given["x"][~known, 1].any() and not given["x"][:, 2].any()
+    np.testing.assert_allclose([given["y"].mean(), given["y"].std()], [0, 1], atol=1e-4)
+    np.testing.assert_allclose(given["checkY"], (y[800:] - y[:800].mean()) / y[:800].std(), atol=1e-4)
+    assert (given["checkX"][:, 0] == 5).all()  # clipped
+    assert given["testX"][0, 1] == 0 and given["testX"][1, 0] == -5
+
+
 def test_each_seed_stops_early_and_keeps_its_best_weights(networks, monkeypatch):
     rng = np.random.default_rng(0)
     x, y = rng.normal(size=(1000, 3)), rng.normal(size=1000)  # noise: training longer only overfits
