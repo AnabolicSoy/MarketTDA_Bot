@@ -16,6 +16,8 @@ import sys
 
 import time
 
+from contextlib import contextmanager
+
 
 # the programs use the database, the models and the charts of their own folder, wherever they are started from
 # the tests and other scripts that import this module keep the current folder, so they do not reach the real database
@@ -215,6 +217,39 @@ def startupSQLiteDataSources():
     dataBase.close()  # startupSQLiteDataSources
 
 
+
+
+# two windows that process at the same time would store the indicators twice
+# the lock is on a file of its own, so the readers of the data base do not wait. It ends with the program, even if it is killed
+
+lockIsMine = False
+
+@contextmanager
+def OnlyThisProgram(): # can be used again inside itself
+
+    global lockIsMine
+
+    if lockIsMine:
+        yield
+        return
+
+    lock = sql.connect(baseAdress + '/SQLite/market.db-busy', timeout=0, isolation_level=None)
+
+    try:
+
+        try:
+            lock.execute("BEGIN EXCLUSIVE")
+        except sql.OperationalError as error:
+            if "locked" not in str(error):
+                raise
+            raise ValueError("another window of the program is working, wait until it ends and try again") from error
+
+        lockIsMine = True
+        yield
+
+    finally:
+        lockIsMine = False
+        lock.close()  # OnlyThisProgram
 
 
 ## BINANCE API -------------------------------------- WPI

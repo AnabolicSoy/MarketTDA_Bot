@@ -43,6 +43,15 @@ def SelectedIntervals():
 @contextmanager
 def LongJob(): # gives a function to call often during the job, so that the window answers. The buttons are disabled
 
+    with dsh.OnlyThisProgram(): # another window could be changing the same tables
+
+        with BusyWindow() as KeepAlive:
+            yield KeepAlive
+
+
+@contextmanager
+def BusyWindow(): # the window during a long job
+
     closeRequested = []
 
     def KeepAlive():
@@ -61,7 +70,7 @@ def LongJob(): # gives a function to call often during the job, so that the wind
     finally:
         rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
         uih.setButtonState(rootUI,"normal")
-        UpdateUI() # Long Job
+        UpdateUI() # Busy Window
 
 
 def InBackground(function,KeepAlive): # the same function, but the window answers until it returns. It can not use the data base
@@ -413,11 +422,13 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
 def UpdateAndPredict(): # the last closed candles of every interval , their processing and the predictions
 
-    RunImport(dsh.UpdateRawData, INTERVALS)
+    with dsh.OnlyThisProgram(): # another window does not start between the steps
 
-    ProcessAllData(keepTopology = True)
+        RunImport(dsh.UpdateRawData, INTERVALS)
 
-    PredictCandle()
+        ProcessAllData(keepTopology = True)
+
+        PredictCandle()
 
 
 def PrintSizes(tableName): # tableName : without the interval

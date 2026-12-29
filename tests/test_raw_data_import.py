@@ -477,6 +477,33 @@ def test_two_programs_can_create_the_same_database(tmp_path, monkeypatch):
         assert other.execute("SELECT lastUpdateDate FROM meta_PDD_1d").fetchall() == [("of the other program",)]
 
 
+def lock_of_another_program():
+    other = sqlite3.connect(database_path() + "-busy", isolation_level=None)
+    other.execute("BEGIN EXCLUSIVE")
+    return closing(other)
+
+
+def test_only_one_program_works_at_a_time():
+    with lock_of_another_program():
+        with pytest.raises(ValueError, match="another window of the program is working"):
+            with dsh.OnlyThisProgram():
+                pytest.fail("both would write")
+    with dsh.OnlyThisProgram():
+        with dsh.OnlyThisProgram():  # a job made of other jobs
+            pass
+        with pytest.raises(sqlite3.OperationalError, match="locked"):  # still kept until the first one ends
+            with closing(sqlite3.connect(database_path() + "-busy", timeout=0)) as other:
+                other.execute("BEGIN EXCLUSIVE")
+
+
+def test_program_that_fails_leaves_the_others_work():
+    with pytest.raises(SystemExit):
+        with dsh.OnlyThisProgram():
+            raise SystemExit  # the window was closed
+    with lock_of_another_program():
+        pass
+
+
 def during_the_download(binance, monkeypatch, action):
     """Runs action once, after this program saw which candles it needs and before it stores them."""
     pending = [action]

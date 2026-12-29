@@ -1,8 +1,10 @@
 import os
 import re
+import sqlite3
 import threading
 import time
 import tkinter
+from contextlib import closing
 from tkinter import messagebox
 
 import numpy as np
@@ -596,6 +598,21 @@ def test_clicks_during_the_last_step_of_a_job_are_handled_before_the_buttons_wor
 
     run_import(oracle, monkeypatch, last_step)
     assert seen == [["disabled", "disabled"]]
+
+
+@pytest.mark.parametrize("job", ["AddData", "ProcessAllData", "PredictCandle", "UpdateAndPredict"])
+def test_nothing_changes_while_another_window_is_working(oracle, monkeypatch, job):
+    """Two windows that process at the same time would store the indicators twice."""
+    monkeypatch.setattr(oracle, "SelectedIntervals", lambda: ["1h"])
+    monkeypatch.setattr(oracle.dsh, "UpdateRawData", lambda *_: pytest.fail("the other window is changing the candles"))
+    oracle.ProcessAllData()
+    before = oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s")
+    with closing(sqlite3.connect(oracle.dsh.baseAdress + "/SQLite/market.db-busy", isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(ValueError, match="another window of the program is working"):
+            getattr(oracle, job)()
+    assert oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") == before
+    assert button_states(oracle) == ["normal", "normal"]
 
 
 def test_range_of_1h_from_the_other_model_says_why(oracle, monkeypatch, capsys):
