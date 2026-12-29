@@ -316,6 +316,16 @@ def test_without_a_connection_the_reason_is_a_sentence(market, monkeypatch, fail
         fwd.main()
 
 
+@pytest.mark.parametrize("status", [403, 418, 451])
+def test_a_refusal_of_binance_is_a_sentence_too(monkeypatch, status):
+    """And not the whole trace: GetBinance has its own error for these codes."""
+    refused = bt.dsh.req.Response()
+    refused.status_code = status
+    monkeypatch.setattr(bt.dsh.binanceSession, "get", lambda *_, **__: refused)
+    with pytest.raises(SystemExit, match="The candles could not be downloaded: .+"):
+        fwd.main()
+
+
 def test_a_passing_failure_of_the_clock_is_tried_again(market, monkeypatch):
     market["now"] = 1000 * HOUR_MS
     answers = [bt.dsh.req.ConnectionError("cut"), {"serverTime": market["now"]}]
