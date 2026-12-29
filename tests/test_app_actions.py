@@ -74,7 +74,7 @@ def test_typed_text_that_is_not_a_number_of_days_is_explained(oracle, monkeypatc
 
 
 def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
-    calls = record_calls(monkeypatch, oracle, "ImportRawData", "1000 days")
+    calls = record_calls(monkeypatch, oracle, "ImportRawData", "1000 days", "1h")  # the interval is only for the other buttons
     oracle.ImportAllData()
     assert calls == [(1000, ["1d", "1h", "15m"], True)]
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("rawData_1d_s")) == 60
@@ -87,7 +87,13 @@ def test_import_all_data_leaves_deletion_to_the_import(oracle, monkeypatch):
 ])
 def test_replacing_the_candles_by_fewer_days_asks_first(oracle, monkeypatch, amount, answer, asks, imports):
     questions = []
-    monkeypatch.setattr(messagebox, "askyesno", lambda title, question, **options: questions.append(question) or answer)
+
+    def ask(title, question, **options):
+        assert options["default"] == "no"  # Enter by mistake keeps the candles
+        questions.append(question)
+        return answer
+
+    monkeypatch.setattr(messagebox, "askyesno", ask)
     calls = record_calls(monkeypatch, oracle, "ImportRawData", amount)
     oracle.ImportAllData()
     assert questions == ["This replaces the 60 days of candles that are stored by the last 50 days. Continue?"] * asks
@@ -192,13 +198,19 @@ def test_window_answers_while_binance_does_not(oracle, monkeypatch):
 
 
 def test_closing_the_window_does_not_wait_for_binance(oracle, monkeypatch):
-    closed = threading.Event()
-    monkeypatch.setattr(oracle.dsh, "GetBinance", lambda *args: closed.wait(20))
+    closed, requests = threading.Event(), []
+
+    def slow_request(*args):
+        requests.append(threading.current_thread())
+        closed.wait(20)
+
+    monkeypatch.setattr(oracle.dsh, "GetBinance", slow_request)
     oracle.rootUI.close_clicked = True
     start = time.monotonic()
     with pytest.raises(SystemExit):
         run_import(oracle, monkeypatch, lambda: oracle.dsh.GetBinance("/time", None, True))
     assert time.monotonic() - start < 10
+    assert [thread.daemon for thread in requests] == [True]  # any other thread would keep the program running without a window
     closed.set()
 
 
@@ -407,6 +419,18 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
+
+    def column(widget):
+        return widget.place_info()["relx"]
+
+    titles = {widget.cget("text").strip(): column(widget) for widget in program["rootUI"].winfo_children()
+              if isinstance(widget, oracle.uih.ctk.CTkLabel)}
+    for position, title in enumerate(("1d data", "1h data", "15-min data")):  # each number is below the title of its interval
+        for labels in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount"):
+            assert column(program[labels][position].master) == titles[title]
+    for interval, title in (("15m", "next 15m candle"), ("1h", "next 1h candle"), ("1d", "next 24 hours")):
+        assert column(program["lb_prediction"][interval][0].master) == titles[title]
+
     captions = texts(widget for widget in program["rootUI"].winfo_children() if isinstance(widget, oracle.uih.ctk.CTkLabel))
     assert "interval to add or print" in captions and "days to download" in captions
     assert any("KeepCandlesCurrent" in str(program["rootUI"].tk.call("after", "info", job))
