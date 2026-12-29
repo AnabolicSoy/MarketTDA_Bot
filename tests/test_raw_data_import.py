@@ -43,6 +43,7 @@ class FakeBinance:
         self.now = now
         self.urls = []
         self.sessions = []
+        self.timeouts = []
         self.missing = set()
         self.fail_interval = None
         self.settling = 0  # ms after the end of a candle, until then some of its trades are missing
@@ -87,6 +88,7 @@ def binance(monkeypatch):
     fake = FakeBinance(NOW)
     def request(session, method, url, params=None, **kwargs):
         fake.sessions.append(session)
+        fake.timeouts.append(kwargs.get("timeout"))
         return fake.get(url, params=params)
 
     monkeypatch.setattr(dsh.req.Session, "request", request)
@@ -413,6 +415,13 @@ def test_without_network_the_first_request_fails_at_once(binance, waits):
     assert waits == []
 
 
+def test_no_request_waits_for_ever(binance):
+    # a connection that stays open without an answer would leave the import at the same candle count
+    dsh.ImportRawData(5, ["1h"], True)
+    assert len(binance.timeouts) == 2
+    assert all(timeout and timeout <= 60 for timeout in binance.timeouts)
+
+
 # ---- two programs on the same database
 
 def database_path():
@@ -429,6 +438,25 @@ def test_import_waits_for_another_program_that_is_writing(binance):
         finally:
             release.join()
     assert open_times("1h") == expected_times("1h", 3)
+
+
+def test_two_programs_can_create_the_same_database(tmp_path, monkeypatch):
+    created = [sql for (sql,) in dsh.dataBase.execute("SELECT sql FROM sqlite_master WHERE type='table'")]
+    (tmp_path / "SQLite").mkdir()
+    path = tmp_path / "SQLite" / "market.db"
+    with closing(sqlite3.connect(path, isolation_level=None, check_same_thread=False)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        for sql in created:
+            other.execute(sql)
+        other.execute("INSERT INTO meta_PDD_1d VALUES ('of the other program', 0)")
+        release = threading.Timer(.5, other.execute, ["COMMIT"])
+        release.start()
+        monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))
+        try:
+            dsh.startupSQLiteDataSources()  # sees no tables before the other program ends
+        finally:
+            release.join()
+        assert other.execute("SELECT lastUpdateDate FROM meta_PDD_1d").fetchall() == [("of the other program",)]
 
 
 def during_the_download(binance, monkeypatch, action):
