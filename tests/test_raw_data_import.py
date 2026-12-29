@@ -184,6 +184,17 @@ def test_damaged_database_is_named_at_the_start_and_kept(tmp_path):
     assert path.read_bytes() == b"not a database " * 100
 
 
+def test_database_in_use_by_another_program_is_not_called_damaged(tmp_path):
+    # The advice for a damaged one is to move it away: here it would lose good candles
+    (tmp_path / "SQLite").mkdir()
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(dsh.__file__))
+    with closing(sqlite3.connect(tmp_path / "SQLite" / "market.db", isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        start = subprocess.run([sys.executable, "-c", "import dataSourceHandler"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert "database is locked" in start.stderr.strip().splitlines()[-1]
+    assert "damaged" not in start.stderr
+
+
 @pytest.mark.parametrize("tables_left", [1, 10, 19])
 def test_start_completes_a_database_that_an_old_version_left_unfinished(binance, tmp_path, monkeypatch, tables_left):
     # Before the tables were created all at once, closing the first start left some of them, without any row
