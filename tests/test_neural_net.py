@@ -1,4 +1,5 @@
 import os
+import runpy
 import subprocess
 import sys
 import warnings
@@ -236,6 +237,39 @@ def test_training_stops_early_and_keeps_the_best_weights():
     assert loss == pytest.approx(min(history["val_loss"]), rel=1e-3)
 
 
+def test_training_does_not_see_the_test_part():
+    import keras
+    fill_processed(predictable_candles(100))
+    create()
+    with open("NN/m/modelData.keras", "rb") as f:
+        untrained = f.read()
+    x, y = saved()
+    _, _, test = nnm.SplitByTime(len(x))
+    weights = []
+    for change in (0, 50):
+        x[test] += change
+        y[test] += change
+        np.save("NN/m/Input_Data", x)
+        np.save("NN/m/Output_Data", y)
+        with open("NN/m/modelData.keras", "wb") as f:
+            f.write(untrained)
+        keras.utils.set_random_seed(0)
+        nnm.TrainModel("m", 3, 16, 5)
+        weights.append(np.concatenate([part.ravel() for kernel, bias, _ in nnm.ReadLayers("NN/m/modelData.keras") for part in (kernel, bias)]))
+    assert weights[0].tolist() == weights[1].tolist()
+
+
+def test_missing_model_is_trained_the_same_way_every_time(monkeypatch):
+    fill_processed(predictable_candles(100))
+    train_model = nnm.TrainModel
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
+    monkeypatch.setattr(nnm, "minimumDays", 0)
+    for name in ("first", "second"):
+        nnm.TrainMissingModel(name, "1h", ["P0"], 0, "DP")
+    assert nnm.PredictNextCandle("first") == nnm.PredictNextCandle("second")
+    assert nnm.ReadMetaData("first")["loss_"] == "mae"  # the error that the evaluation shows
+
+
 @pytest.mark.parametrize("before", ["nothing", "interrupted", "trained"])
 def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
     """The script trains the missing models. One that was interrupted has its folder, but not the end of the training."""
@@ -327,7 +361,8 @@ def test_prediction_uses_the_latest_candles_in_original_units():
     assert nnm.PredictNextCandle("m")["DP"] == pytest.approx(102.25, abs=0.6)
 
 
-@pytest.mark.parametrize("name", ["DP_1h", "DHL_1h", "DHL_1h_V", "DHL_1h_Q", "DHL_15m_V"])
+@pytest.mark.parametrize("name", [
+        "DP_1h", "DHL_1h", "DHL_1h_V", "DHL_1h_Q", "DHL_15m_V"])
 def test_models_of_the_project_predict_the_same_as_keras(name, monkeypatch):
     import keras
     monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
@@ -605,6 +640,19 @@ def test_range_is_compared_with_the_range_of_the_current_candle():
     assert nnm.EvaluateModel("m")["noChange"] == {"mae": 100, "direction": None}
 
 
+@pytest.mark.parametrize("outputs, error", [(("DV", "DHL"), 100), (("DHL", "DP"), 2)])
+def test_evaluation_finds_its_output_among_the_others(outputs, error):
+    """The price comes first, and the range is compared with the current range and not with another output."""
+    rows = numbered(40, 10)
+    for i, row in enumerate(rows):
+        row[ORD0_1H.index("DV")] = 7
+        row[ORD0_1H.index("DP")] = 102 if i % 2 else 98
+    fill_processed(rows)
+    create(outputs=outputs)
+    nnm.TrainModel("m", 1, 32, 5)
+    assert nnm.EvaluateModel("m")["noChange"]["mae"] == pytest.approx(error)
+
+
 def test_range_evaluation_scores_error_and_direction():
     fill_processed(predictable_candles(target="DHL"))
     create(neurons=(16,), outputs=("DHL",), rate="0.03")
@@ -752,12 +800,16 @@ def test_hour_that_is_not_running_yet_has_nothing_to_add():
     assert nnm.PredictRunningHour(101) is None
 
 
-def test_running_hour_joins_the_prediction_with_what_already_happened():
-    running_hour((101, 100.2, 100.4), (100.9, 100, 100.8))  # a range of 1 % so far, with the price 0.1984 % below its top
+@pytest.mark.parametrize("closed, weights, limit_weights", [
+    (1, (0.53, 0.90, -0.36), (0.79, 1.16, -0.47)),
+    (2, (0.33, 0.97, -0.53), (0.51, 1.16, -0.59)),
+    (3, (0.13, 1.05, -0.76), (0.28, 1.16, -0.86))])
+def test_running_hour_joins_the_prediction_with_what_already_happened(closed, weights, limit_weights):
+    running_hour(*[(101, 100, 100.4)] * (closed - 1), (101, 100, 100.8))  # a range of 1 % so far, with the price 0.1984 % below its top
     low, predicted, high = nnm.PredictRunningHour(102)
     assert low == pytest.approx(101)
-    assert predicted == pytest.approx(100 + 0.33 * 2 + 0.97 * 1 - 0.53 * 0.1984, abs=1e-4)
-    assert high == pytest.approx(100 + 0.51 * 2 + 1.16 * 1 - 0.59 * 0.1984, abs=1e-4)
+    assert predicted == pytest.approx(100 + np.dot(weights, (2, 1, 0.1984)), abs=1e-4)
+    assert high == pytest.approx(100 + np.dot(limit_weights, (2, 1, 0.1984)), abs=1e-4)
 
 
 @pytest.mark.parametrize("closed", [1, 2, 3])
@@ -856,3 +908,14 @@ def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch):
     assert "first : no valid samples, import more days" in lines
     assert lines[-1].startswith("second : DP")
     assert failed == ["first"]
+
+
+def test_program_ends_with_an_error_when_a_model_fails(capsys):
+    # Without candles all of them fail, before anything is trained
+    for interval in ("1h", "15m"):
+        dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
+    with pytest.raises(SystemExit) as stop:
+        runpy.run_path(nnm.__file__, run_name="__main__")
+    assert stop.value.code == 1
+    assert [line.split(" : ")[0] for line in capsys.readouterr().out.splitlines() if " : " in line] == [
+        "DP_1h", "DHL_1h", "DHL_1h_V", "DHL_1h_Q", "DHL_15m_V"]
