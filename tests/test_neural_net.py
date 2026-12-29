@@ -154,7 +154,7 @@ def test_model_needs_at_least_one_valid_sample(types, count):
 
 
 def test_model_rejects_inputs_and_outputs_of_different_candles():
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     fill("secondOrderDelta_1h_s", numbered(5, 4))
     with pytest.raises(ValueError, match="processed data does not match the candles"):
         create(types=("S",))
