@@ -15,7 +15,11 @@ _startdir = os.getcwd()
 _workdir = tempfile.mkdtemp(prefix="market_oracle_tests_")
 os.mkdir(os.path.join(_workdir, "SQLite"))
 os.mkdir(os.path.join(_workdir, "NN"))
-os.chdir(_workdir)
+
+
+def pytest_configure(config):
+    # Not when this file is loaded: pytest looks for the folder of pytest.ini after that, from the current one
+    os.chdir(_workdir)
 
 
 def pytest_unconfigure(config):
