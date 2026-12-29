@@ -407,6 +407,13 @@ def test_window_answers_while_the_last_candle_is_not_final(binance, waits, monke
     assert calls[:-1] == [("15m", 0)] * len(waits)
 
 
+@pytest.mark.parametrize("passed", [0, 2, dsh.FINAL_AFTER, 60])
+def test_only_the_rest_of_the_time_until_the_last_candle_is_final_is_waited(binance, waits, passed):
+    binance.now = NOW - 5 * MINUTE + passed * 1000
+    dsh.ImportRawData(1, ["15m"], True)
+    assert sum(waits) == max(0, dsh.FINAL_AFTER - passed)
+
+
 def test_without_network_the_first_request_fails_at_once(binance, waits):
     # nothing was downloaded yet, so there is nothing to lose
     binance.faults = {1: dsh.req.ConnectionError("no network")}
