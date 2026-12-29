@@ -420,6 +420,23 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
 
+    root = program["rootUI"]
+    assert root.title() == "Market Oracle"
+    size = [int(x) for x in re.match(r"(\d+)x(\d+)", root.geometry()).groups()]
+    assert size == pytest.approx([1440, 720], abs=2)  # a small screen scales it
+    assert [bool(x) for x in root.tk.splitlist(root.tk.call("wm", "resizable", root))] == [False, False]
+    for parent, width, height in [(root, *size)] + [(frame, 272, 120) for frame in root.winfo_children()
+                                                    if type(frame) is oracle.uih.ctk.CTkFrame]:
+        children = [widget for widget in parent.winfo_children() if isinstance(widget, oracle.uih.ctk.CTkBaseClass)]
+        positions = set()
+        for widget in children:  # all of them can be seen, none is on top of another
+            place = widget.place_info()
+            assert place, widget.cget("text")
+            x, y = float(place["relx"]) * width, float(place["rely"]) * height
+            assert 0 <= x and x + widget.cget("width") <= width and 0 <= y and y + widget.cget("height") <= height
+            positions.add((x, y))
+        assert len(positions) == len(children) > 1
+
     def column(widget):
         return widget.place_info()["relx"]
 
