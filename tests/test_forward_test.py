@@ -393,6 +393,23 @@ def test_a_pair_shown_for_comparison_can_not_stop_or_change_the_verdict(market, 
     assert len(judged[0]) == 3 and judged[0] == judged[1]
 
 
+def test_a_connection_lost_after_the_candidates_does_not_stop_the_verdict(market, monkeypatch, capsys):
+    market["now"] = 1650 * HOUR_MS
+    monkeypatch.setattr(bt, "SeedNetworks", UntrainedNetworks)
+    fetch = bt.dsh.FetchCandles
+
+    def cut(*asked):
+        if asked[-1] in fwd.CONTROLS:
+            raise bt.dsh.req.ConnectionError("no network")
+        return fetch(*asked)
+
+    monkeypatch.setattr(bt.dsh, "FetchCandles", cut)
+    fwd.main()
+    out = capsys.readouterr().out
+    assert "BTCUSDT is left out of the comparison: no network" in out
+    assert out.count("Verdict") == 1
+
+
 def test_candles_of_any_pair_can_be_downloaded(monkeypatch):
     asked = []
     monkeypatch.setattr(bt.dsh, "GetBinance", lambda path, params, spot: asked.append((path, params["symbol"], spot)) or [])
