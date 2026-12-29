@@ -467,6 +467,8 @@ FINAL_AFTER = 5  # seconds from the end of a candle, before that Binance can sti
 
 def GetImportWindow(days, spot_true_futures_false, onWait): # server time, so a wrong local clock can not let an open candle in
 
+    binanceSession.close()  # the connection of an import some hours ago can be dead without the program knowing. A new one opens by itself
+
     now = GetBinance('/time', None, spot_true_futures_false)['serverTime']
 
     # a stored candle is never downloaded again, so the last one has to be final. The longer candles end together with a 15m one

@@ -225,6 +225,15 @@ def test_import_reuses_one_connection(binance):
     assert len({id(session) for session in binance.sessions}) == 1
 
 
+@pytest.mark.parametrize("function", ["ImportRawData", "UpdateRawData"])
+def test_import_does_not_use_the_connection_of_an_old_one(binance, monkeypatch, function):
+    # after the computer slept that connection is dead, the first request would fail or wait 30 s for nothing
+    requests_before_closing = []
+    monkeypatch.setattr(dsh.binanceSession, "close", lambda: requests_before_closing.append(len(binance.urls)))
+    getattr(dsh, function)(5, ["1h", "15m"], True)
+    assert requests_before_closing == [0] and len(binance.urls) == 3  # one new connection for the whole import
+
+
 def test_import_reports_each_page(binance, monkeypatch):
     pages = []
     monkeypatch.setattr(dsh, "onPage", lambda interval, count: pages.append((interval, count)), raising=False)
