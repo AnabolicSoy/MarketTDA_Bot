@@ -49,6 +49,9 @@ Other commands:
 | `python forwardTestModule.py` | Asks the same of candles that no backtest had used when the test was fixed. Run it from the tag `forward-test-plan`, from 22 June 2027 on |
 | `pip install -r requirements-dev.txt` and `python -m pytest` | Runs the tests |
 
+The models that come with the project used 1000 days of candles. Trained again with only 50, the range models did worse
+than a simple formula, so import 1000 days before training one again.
+
 The forward test needs the code as it was when its plan was fixed. This puts that code in a folder of its own, without
 touching this one:
 
