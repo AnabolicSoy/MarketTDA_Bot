@@ -391,8 +391,6 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     print("PredictCandle --- Start")
 
-    ClearPredictions() # an error must not leave the previous ones
-
     RequireCandles(['1h','15m']) # the ones that RANGE_MODELS uses
 
     intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
@@ -401,6 +399,8 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
     errors = []
 
     with LongJob() as KeepAlive:
+
+        ClearPredictions() # not before, another window can be working
 
         for interval in intervals: # one that fails does not hide the others
 

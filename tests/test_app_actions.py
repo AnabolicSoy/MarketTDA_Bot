@@ -580,11 +580,12 @@ def test_failed_prediction_does_not_leave_the_previous_one(oracle, monkeypatch):
 
 def test_prediction_shows_its_progress_with_the_buttons_disabled(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
     seen = []
     monkeypatch.setattr(oracle.rootUI, "update", lambda: seen.append((prediction_texts(oracle, "15m")[1], button_states(oracle))))
     oracle.PredictCandle()
     assert len(seen) == 4  # before each interval and at the end
-    assert " Range : predicting... " in [text for text, _ in seen]
+    assert [text for text, _ in seen][:3] == [" Range : --- "] * 2 + [" Range : predicting... "]  # not the previous one
     assert all(states == ["disabled", "disabled"] for _, states in seen)
     assert button_states(oracle) == ["normal", "normal"]
     assert "%" in prediction_texts(oracle, "15m")[1]
@@ -607,11 +608,14 @@ def test_nothing_changes_while_another_window_is_working(oracle, monkeypatch, jo
     monkeypatch.setattr(oracle.dsh, "UpdateRawData", lambda *_: pytest.fail("the other window is changing the candles"))
     oracle.ProcessAllData()
     before = oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s")
+    oracle.ShowPrediction("1h", 0, "1.23 %")
+    shown = prediction_texts(oracle)
     with closing(sqlite3.connect(oracle.dsh.baseAdress + "/SQLite/market.db-busy", isolation_level=None)) as other:
         other.execute("BEGIN EXCLUSIVE")
         with pytest.raises(ValueError, match="another window of the program is working"):
             getattr(oracle, job)()
     assert oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") == before
+    assert prediction_texts(oracle) == shown
     assert button_states(oracle) == ["normal", "normal"]
 
 
