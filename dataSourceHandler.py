@@ -276,11 +276,22 @@ def MetaTableName(time_interval, spot_true_futures_false):
     return f"rawData_{time_interval}_meta_{'s' if spot_true_futures_false else 'f'}"
 
 
+REFUSALS = {  # by status, trying again does not help
+    403 : "Binance refused the connection (403), a firewall or a VPN can be the cause" ,
+    418 : "Binance blocked this internet address for some time, after too many requests (418). Try again later" ,
+    451 : "Binance does not answer to this country or network (451)"
+}
+
+
 def GetBinance(path, params, spot_true_futures_false): # single place where the source is chosen
 
     baseUrl = SPOT_URL if spot_true_futures_false else FUTURES_URL
 
     response = binanceSession.get(baseUrl + path, params=params, timeout=30)
+
+    if response.status_code in REFUSALS:
+        raise ConnectionError(REFUSALS[response.status_code] + ". The stored candles did not change")  # the window shows this sentence
+
     response.raise_for_status()
 
     return response.json()

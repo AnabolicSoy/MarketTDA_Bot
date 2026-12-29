@@ -380,8 +380,6 @@ def test_import_waits_as_long_as_binance_asks(binance, waits):
 
 @pytest.mark.parametrize("fault", [
     FakeResponse({"code": -1121}, 400),
-    FakeResponse("", 403),
-    FakeResponse({"code": -1003}, 418, {"Retry-After": "37"}),   # banned, more requests make it longer
     FakeResponse({"code": -1003}, 429, {"Retry-After": "7200"}),  # nobody waits two hours for a window
 ])
 def test_import_gives_up_when_trying_again_is_no_use(binance, waits, fault):
@@ -389,6 +387,20 @@ def test_import_gives_up_when_trying_again_is_no_use(binance, waits, fault):
     with pytest.raises(dsh.req.HTTPError):
         dsh.ImportRawData(100, ["1h"], True)
     assert len(binance.urls) == 3 and waits == []
+
+
+@pytest.mark.parametrize("request_number", [1, 3])
+@pytest.mark.parametrize("status, reason", [
+    (403, "a firewall or a VPN"),
+    (418, "blocked this internet address for some time"),  # more requests make it longer
+    (451, "this country or network"),
+])
+def test_refusal_is_explained_and_not_tried_again(binance, waits, status, reason, request_number):
+    binance.faults = {request_number: FakeResponse("", status, {"Retry-After": "37"})}
+    with pytest.raises(ConnectionError, match=reason) as refusal:
+        dsh.ImportRawData(100, ["1h"], True)
+    assert refusal.type is ConnectionError  # the window shows the sentence of this type, without its name
+    assert len(binance.urls) == request_number and waits == []
 
 
 def test_import_gives_up_after_some_attempts(binance, waits):
