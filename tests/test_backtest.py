@@ -264,6 +264,30 @@ def test_a_seed_that_stopped_does_not_change_while_the_others_go_on(networks, pa
         assert (weight[0] == 1).all() and (weight[1] == 3).all()
 
 
+def test_each_seed_starts_with_its_own_weights_and_shuffles_every_epoch(networks, pattern, monkeypatch):
+    starts, epochs = [], []
+
+    def trainEpoch(x, y, batches):
+        starts.append(networks.model.get_weights())
+        epochs.append(batches.numpy().reshape(-1, 2).T)  # one row per seed
+
+    monkeypatch.setattr(networks, "_trainEpoch", trainEpoch)
+    monkeypatch.setattr(networks, "_losses", lambda *_: np.ones(2))
+    networks.fitPredict(*pattern[:3])
+    for weight in starts[0]:
+        if weight.ndim == 2:  # biases, the first axis is the seed
+            assert not weight.any()
+        else:
+            limit = np.sqrt(6 / sum(weight.shape[1:]))  # Glorot
+            assert 0.8 * limit < np.abs(weight).max() <= limit
+            assert not np.allclose(weight[0], weight[1])
+    orders = [order for epoch in epochs[:2] for order in epoch]
+    assert len({tuple(order) for order in orders}) == 4
+    for order in orders:  # no sample is repeated
+        assert len(set(order)) == len(order) == 800 // bt.BATCH_SIZE * bt.BATCH_SIZE
+        assert 0 <= order.min() and order.max() < 800 and (np.diff(order) < 0).any()
+
+
 # ---- inputs and horizon
 
 def test_no_input_uses_anything_after_the_decision_candle():
