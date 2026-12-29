@@ -33,10 +33,10 @@ def numbered(count, cols, offset=0):
     return [[offset + row * 100 + col for col in range(cols)] for row in range(count)]
 
 
-def fill_processed(rows):
-    """Processed 1h indicators, with one raw candle per row as after Process All Data."""
-    fill("proc_Ord0_Data_1h_s", rows)
-    fill("rawData_1h_s", numbered(len(rows), len(dsh.cursor.execute("PRAGMA table_info(rawData_1h_s)").fetchall())))
+def fill_processed(rows, interval="1h"):
+    """Processed indicators, with one raw candle per row as after Process All Data."""
+    fill(f"proc_Ord0_Data_{interval}_s", rows)
+    fill(f"rawData_{interval}_s", numbered(len(rows), len(dsh.cursor.execute(f"PRAGMA table_info(rawData_{interval}_s)").fetchall())))
 
 
 def create(name="m", neurons=(4,), interval="1h", types=("P0",), history=0, outputs=("DP",),
@@ -73,7 +73,7 @@ def test_program_opens_and_predicts_without_loading_tensorflow(tmp_path):
 # ---- CreateNewModel
 
 def test_history_holds_the_previous_candles():
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     fill("secondOrderDelta_1h_s", numbered(6, 4, offset=5000))
     create(types=("P0", "S"), history=1)
     x, y = saved()
@@ -84,7 +84,7 @@ def test_history_holds_the_previous_candles():
 
 
 def test_model_keeps_its_settings():
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     create(neurons=(7, 5), history=1, outputs=("DP", "DV"), activation="tanh", loss="mae", rate="0.02")
     assert nnm.ReadMetaData("m") == {
         "neuronStructure_Array": [7, 5], "actFunc": "tanh", "modelTimeInerval": "1h", "dataType_Array": ["P0"],
@@ -93,7 +93,7 @@ def test_model_keeps_its_settings():
 
 def test_hidden_layers_use_the_requested_sizes():
     import keras
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     create(neurons=(7, 5, 3))
     model = keras.models.load_model("NN/m/modelData.keras")
     assert [layer.units for layer in model.layers] == [7, 5, 3, 1]
@@ -101,7 +101,7 @@ def test_hidden_layers_use_the_requested_sizes():
 
 def test_only_the_output_layer_is_linear():
     import keras
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     create(neurons=(7, 5))
     model = keras.models.load_model("NN/m/modelData.keras")
     assert [layer.activation.__name__ for layer in model.layers] == ["relu", "relu", "linear"]
@@ -110,7 +110,7 @@ def test_only_the_output_layer_is_linear():
 @pytest.mark.parametrize("interval, dp, dtc", [("1d", 14, 15), ("1h", 8, 9), ("15m", 6, 7)])
 def test_outputs_come_from_the_named_columns(interval, dp, dtc):
     rows = numbered(5, COLS[interval])
-    fill(f"proc_Ord0_Data_{interval}_s", rows)
+    fill_processed(rows, interval)
     create(interval=interval, outputs=("DTC", "DP"))
     assert saved()[1].tolist() == [[row[dtc], row[dp]] for row in rows[1:]]
 
@@ -119,7 +119,7 @@ def test_outputs_come_from_the_named_columns(interval, dp, dtc):
 def test_samples_with_invalid_values_are_skipped(bad):
     rows = numbered(8, 10)
     rows[3][5] = bad
-    fill("proc_Ord0_Data_1h_s", rows)
+    fill_processed(rows)
     create(history=1)
     x, y = saved()
     # Row 3 is in the window of samples 3 and 4; DVM8 is not an output
@@ -171,7 +171,7 @@ def test_raw_candles_use_only_price_and_volume_columns():
 
 def test_distances_to_the_15m_candles_are_an_input_of_1h_only():
     fill("nestedVertexComputation_1h_15min_s", numbered(4, 3))
-    fill("proc_Ord0_Data_1h_s", numbered(4, 10))
+    fill_processed(numbered(4, 10))
     create(types=("N",))
     assert saved()[0].tolist() == numbered(3, 3)
     with pytest.raises(ValueError, match="not available for 15m : N"):
@@ -180,7 +180,7 @@ def test_distances_to_the_15m_candles_are_an_input_of_1h_only():
 
 def test_new_model_loads_without_warnings():
     import keras
-    fill("proc_Ord0_Data_1h_s", numbered(6, 10))
+    fill_processed(numbered(6, 10))
     create(neurons=(7, 5))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -209,7 +209,7 @@ def test_normalization_is_computed_on_the_training_part_only():
     rows = np.array(predictable_candles(201))
     rows[:, 0] = 7  # constant, as the hour of the candle in a daily model
     rows[150:] += 1000
-    fill("proc_Ord0_Data_1h_s", rows.tolist())
+    fill_processed(rows.tolist())
     create()
     nnm.TrainModel("m", 1, 32, 5)
     x, y = saved()
@@ -223,7 +223,7 @@ def test_normalization_is_computed_on_the_training_part_only():
 
 def test_training_stops_early_and_keeps_the_best_weights():
     import keras
-    fill("proc_Ord0_Data_1h_s", np.random.default_rng(1).normal(100, 1, (200, 10)).tolist())
+    fill_processed(np.random.default_rng(1).normal(100, 1, (200, 10)).tolist())
     create(neurons=(32,))
     history = nnm.TrainModel("m", 500, 32, 5)
     assert len(history["val_loss"]) < 500
@@ -484,6 +484,17 @@ def test_network_whose_training_diverged_makes_no_prediction():
         nnm.PredictNextCandle("m")
 
 
+def test_training_rejects_indicators_that_are_twice_in_the_tables():
+    """As after two windows that processed at the same time: old candles would be tested as if they were new."""
+    fill_processed(numbered(20, 10))
+    fill("secondOrderDelta_1h_s", numbered(20, 4))
+    assert len(nnm.BuildSamples("1h", ["P0", "S"], 1, ["DP"])[0]) == 18
+    dsh.AddData2DArray_SQL("proc_Ord0_Data_1h_s", numbered(20, 10))
+    dsh.AddData2DArray_SQL("secondOrderDelta_1h_s", numbered(20, 4))
+    with pytest.raises(ValueError, match="processed data does not match the candles"):
+        nnm.BuildSamples("1h", ["P0", "S"], 1, ["DP"])
+
+
 def test_missing_model_is_named():
     """The window goes on with the other intervals only after a ValueError."""
     with pytest.raises(ValueError, match="model is missing : m, run python NeuralNetModule.py"):
@@ -554,7 +565,7 @@ def test_prediction_rejects_processed_data_older_than_the_candles():
 # ---- EvaluateModel
 
 def test_evaluation_compares_against_both_baselines_on_the_test_part():
-    fill("proc_Ord0_Data_1h_s", predictable_candles())
+    fill_processed(predictable_candles())
     create(neurons=(16,), rate="0.03")
     nnm.TrainModel("m", 5, 8, 5)
     result = nnm.EvaluateModel("m")
@@ -570,7 +581,7 @@ def test_evaluation_compares_against_both_baselines_on_the_test_part():
 
 
 def test_linear_regression_does_not_learn_from_the_test_part():
-    fill("proc_Ord0_Data_1h_s", predictable_candles(100))
+    fill_processed(predictable_candles(100))
     create()
     nnm.TrainModel("m", 1, 32, 5)
     y = saved()[1]
@@ -678,7 +689,7 @@ def test_least_absolute_fit_ignores_rare_spikes_and_constant_columns():
 
 
 def test_evaluation_needs_a_price_or_range_output():
-    fill("proc_Ord0_Data_1h_s", numbered(40, 10))
+    fill_processed(numbered(40, 10))
     create(outputs=("DV",))
     nnm.TrainModel("m", 1, 32, 5)
     with pytest.raises(ValueError, match="DP or DHL"):

@@ -234,11 +234,10 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
 
     targets = np.array( dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s' , ','.join(outputIndex_Array)) , dtype = float )
 
+    if len(targets) != len( dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ):
+        raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
+
     if len(targets) == 0:
-
-        if len( dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ) > 0:
-            raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
-
         raise ValueError("no valid samples, import more days")
 
     clusterSpaces = FitTrainingClusters(modelTimeInterval,dataType_Array,regressionMod,targets) if 'C' in dataType_Array else None
