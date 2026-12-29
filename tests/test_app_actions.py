@@ -842,6 +842,19 @@ def test_import_without_internet_is_explained(oracle, monkeypatch, error):
     assert button_states(oracle) == ["normal", "normal"]
 
 
+def test_refusal_of_binance_is_explained(oracle, monkeypatch):
+    def refuse(session, method, url, **kwargs):
+        response = oracle.dsh.req.Response()
+        response.status_code = 451
+        return response
+
+    monkeypatch.setattr(oracle.dsh.req.Session, "request", refuse)
+    with pytest.raises(ConnectionError, match="this country or network .451.. The stored candles did not change$") as shown:
+        run_import(oracle, monkeypatch, lambda: oracle.dsh.GetBinance("/time", None, True))
+    assert shown.type is ConnectionError  # the window shows the sentence of this type, without its name
+    assert button_states(oracle) == ["normal", "normal"]
+
+
 def test_error_with_a_sentence_for_the_user_is_shown_without_its_type(oracle, monkeypatch):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))

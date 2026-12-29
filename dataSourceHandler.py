@@ -282,6 +282,10 @@ REFUSALS = {  # by status, trying again does not help
     451 : "Binance does not answer to this country or network (451)"
 }
 
+class Refused(req.HTTPError): # the message is one of the sentences above
+
+    pass
+
 
 def GetBinance(path, params, spot_true_futures_false): # single place where the source is chosen
 
@@ -290,7 +294,7 @@ def GetBinance(path, params, spot_true_futures_false): # single place where the 
     response = binanceSession.get(baseUrl + path, params=params, timeout=30)
 
     if response.status_code in REFUSALS:
-        raise ConnectionError(REFUSALS[response.status_code] + ". The stored candles did not change")  # the window shows this sentence
+        raise Refused(REFUSALS[response.status_code], response=response)
 
     response.raise_for_status()
 

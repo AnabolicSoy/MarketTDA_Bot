@@ -405,9 +405,8 @@ def test_import_gives_up_when_trying_again_is_no_use(binance, waits, fault):
 ])
 def test_refusal_is_explained_and_not_tried_again(binance, waits, status, reason, request_number):
     binance.faults = {request_number: FakeResponse("", status, {"Retry-After": "37"})}
-    with pytest.raises(ConnectionError, match=reason) as refusal:
+    with pytest.raises(dsh.req.RequestException, match=reason):  # what the backtest and the forward test expect
         dsh.ImportRawData(100, ["1h"], True)
-    assert refusal.type is ConnectionError  # the window shows the sentence of this type, without its name
     assert len(binance.urls) == request_number and waits == []
 
 

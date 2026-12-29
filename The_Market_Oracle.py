@@ -117,6 +117,8 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
 
         try:
             importFunction(SelectedDays(), intervals, True)
+        except dsh.Refused as error:
+            raise ConnectionError(f"{error}. The stored candles did not change") from error
         except (dsh.req.ConnectionError, dsh.req.Timeout) as error:
             raise ConnectionError("Binance did not answer, check the internet connection. The stored candles did not change") from error
         finally:
