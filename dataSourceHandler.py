@@ -469,7 +469,7 @@ def GetImportWindow(days, spot_true_futures_false, onWait): # server time, so a 
     Wait(FINAL_AFTER - now % INTERVAL_MS['15m'] // 1000, onWait)
 
     # Start at 00:00 UTC so that every interval begins at the same instant
-    return (now//DAY_MS - days)*DAY_MS , now
+    return max( 0 , now//DAY_MS - days )*DAY_MS , now  # Binance refuses a time before 1970
 
 
 def ImportRawData(days, time_intervals, spot_true_futures_false): # replaces the stored candles, only after every download succeeded

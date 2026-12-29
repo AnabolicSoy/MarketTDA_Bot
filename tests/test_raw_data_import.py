@@ -210,6 +210,14 @@ def test_import_uses_a_single_source(binance, spot, market, host, price):
     assert {row[0] for row in dsh.GetDataArray_SQL_AllCols(f"rawData_1h_{market}")} == {price}
 
 
+@pytest.mark.parametrize("function", ["ImportRawData", "UpdateRawData"])
+def test_more_days_than_there_are_ask_for_the_whole_history(binance, monkeypatch, function):
+    starts = []
+    monkeypatch.setattr(dsh, "FetchCandles", lambda interval, start, *_: starts.append(start) or [[1, 1, 1, 1, 1, 1, 1, TODAY - DAY]])
+    getattr(dsh, function)(99_999, ["1d"], True)
+    assert starts == [0]  # Binance answers with an error to a time before 1970
+
+
 def test_import_reuses_one_connection(binance):
     # A new connection for each page made a 1000 day import take minutes
     dsh.ImportRawData(50, INTERVALS, True)
