@@ -490,11 +490,26 @@ def ReadLayers(modelPath):
     return output if network["class_name"] == "Sequential" and all( x["class_name"] == "Dense" for x in layers ) else None
 
 
+# keras does not look at the checksums of the file , it would predict with the damaged weights
+
+def IsWhole(modelPath):
+
+    try:
+        with zipfile.ZipFile(modelPath) as model:
+            return model.testzip() is None
+
+    except (ValueError,OSError,RuntimeError,zipfile.BadZipFile):
+        return False
+
+
 # the same as model.predict , without keras if it can
 
 def RunNetwork(name,X):
 
     modelPath = fileAdress + str(name) + "/modelData.keras"
+
+    if not IsWhole(modelPath):
+        raise ValueError("modelData.keras is missing or damaged : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
 
     layers = ReadLayers(modelPath)
 

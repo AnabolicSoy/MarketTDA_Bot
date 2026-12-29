@@ -375,13 +375,6 @@ def test_any_network_predicts_the_same_as_keras(network):
     np.testing.assert_allclose(nnm.RunNetwork("m", x), model.predict(x, verbose=0), rtol=0, atol=1e-5)
 
 
-def test_damaged_network_is_refused():
-    os.mkdir("NN/m")
-    open("NN/m/modelData.keras", "w").close()
-    with pytest.raises(ValueError, match="modelData.keras"):
-        nnm.RunNetwork("m", np.zeros((1, 6)))
-
-
 def test_prediction_rejects_invalid_latest_candle():
     rows = predictable_candles(100)
     fill_processed(rows)
@@ -429,6 +422,22 @@ def test_damaged_file_of_a_model_is_named(tmp_path, file, read, share):
     path.write_bytes(whole[:int(len(whole) * share)])
     with pytest.raises(ValueError, match=f"{file} is damaged : m, delete the folder of the model and run"):
         read("m")
+
+
+@pytest.mark.parametrize("damage", ["missing", "empty", "half", "changed"])
+def test_damaged_network_is_named(tmp_path, damage):
+    """Keras says that the file is not there, also when it is, or predicts with the damaged weights."""
+    fill_processed(numbered(20, 10))
+    create()
+    nnm.RunNetwork("m", np.zeros((1, 10)))
+    path = tmp_path / "NN" / "m" / "modelData.keras"
+    whole = path.read_bytes()
+    half = len(whole) // 2
+    path.write_bytes({"empty": b"", "half": whole[:half], "changed": whole[:half] + bytes(255 - x for x in whole[half:half + 200]) + whole[half + 200:]}.get(damage, b""))
+    if damage == "missing":
+        path.unlink()
+    with pytest.raises(ValueError, match="modelData.keras is missing or damaged : m, delete the folder of the model and run"):
+        nnm.RunNetwork("m", np.zeros((1, 10)))
 
 
 def test_network_whose_training_diverged_makes_no_prediction():
