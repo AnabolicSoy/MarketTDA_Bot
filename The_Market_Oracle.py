@@ -1,3 +1,8 @@
+import os
+
+if __name__ == "__main__":
+    os.environ.setdefault("OPENBLAS_NUM_THREADS","1")   # before numpy. More threads reserve 700 MB and the window is not faster
+
 import uiHandler as uih
 
 import dataSourceHandler as dsh

@@ -1,6 +1,8 @@
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import tkinter
@@ -388,11 +390,30 @@ def test_window_shrinks_to_fit_a_small_screen(oracle, button_commands, monkeypat
     assert scales == expected
 
 
+@pytest.mark.parametrize("chosen, run_name, expected", [(None, "__main__", "1"), ("4", "__main__", "4"), (None, "imported", "None")])
+def test_the_window_does_not_reserve_memory_for_threads_that_do_not_help(oracle, tmp_path, chosen, run_name, expected):
+    code = """if True:
+        import os, runpy, sys
+        class Numpy:  # it reads the number of threads when it is loaded
+            def find_spec(self, name, *_):
+                if name == "numpy":
+                    print(os.environ.get("OPENBLAS_NUM_THREADS"))
+                    sys.stdout.flush()
+                    os._exit(0)
+        sys.meta_path.insert(0, Numpy())
+        runpy.run_path(sys.argv[1], run_name=sys.argv[2])"""
+    env = {name: value for name, value in os.environ.items() if name != "OPENBLAS_NUM_THREADS"}
+    env.update(PYTHONPATH=os.path.dirname(oracle.__file__), **({"OPENBLAS_NUM_THREADS": chosen} if chosen else {}))
+    run = subprocess.run([sys.executable, "-c", code, oracle.__file__, run_name], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert run.stdout.split()[-1:] == [expected], run.stderr
+
+
 @pytest.fixture
 def program(oracle, monkeypatch, capsys):
     """The names of the program after it ran as a script, with its real window, which is never shown."""
     monkeypatch.undo()  # the real buttons
     monkeypatch.setattr(oracle.uih.ctk.CTk, "mainloop", lambda root: None)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "1")  # the program can change it, only until the end of the test
     monkeypatch.setattr(os, "getcwd", lambda: "C:/\u65e5\u672c")
     with open(oracle.__file__, encoding="utf-8") as file:
         code = compile(file.read(), oracle.__file__, "exec")
