@@ -400,6 +400,9 @@ def LoadNormalization(name):
         with np.load(path) as f:
             return { key : f[key] for key in ['inputMean','inputStd','outputMean','outputStd'] }
 
+    except (PermissionError,MemoryError):     ## the file can be fine
+        raise
+
     except Exception:     ## each kind of damage has its own
         raise ValueError("normalization.npz is damaged : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
 
@@ -497,6 +500,9 @@ def IsWhole(modelPath):
     try:
         with zipfile.ZipFile(modelPath) as model:
             return model.testzip() is None and { "config.json" , "model.weights.h5" } <= set( model.namelist() )
+
+    except (PermissionError,MemoryError):     ## the file can be fine
+        raise
 
     except Exception:     ## each kind of damage has its own
         return False
