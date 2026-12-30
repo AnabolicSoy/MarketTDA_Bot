@@ -539,6 +539,23 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
             positions.add((x, y))
         assert len(positions) == len(children) > 1
 
+    def box(widget):  # the text of a label can need more than the width that was asked for
+        scale, place = oracle.uih.ctk.ScalingTracker.get_widget_scaling(widget), widget.place_info()
+        return (float(place["relx"]) * 1440, float(place["rely"]) * 720,
+                max(widget.cget("width"), widget.winfo_reqwidth() / scale), max(widget.cget("height"), widget.winfo_reqheight() / scale))
+
+    program["lb_updateFailed"].configure(text="failed at 00:00, see the terminal")
+    program["lb_prediction"]["1h"][3].configure(text="simpler model used, see the terminal")
+    written, controls = [[widget for widget in root.winfo_children() if type(widget) in types] for types in (
+        [oracle.uih.ctk.CTkLabel], [oracle.uih.ctk.CTkButton, oracle.uih.ctk.CTkComboBox, oracle.uih.ctk.CTkCheckBox])]
+    for control in controls:  # no text next to a button is under it
+        x, y, w, h = box(control)
+        for label in written:
+            x2, y2, w2, h2 = box(label)
+            assert x2 + w2 <= x or x + w <= x2 or y2 + h2 <= y or y + h <= y2, (control.cget("command"), label.cget("text"))
+    program["lb_updateFailed"].configure(text="")
+    program["lb_prediction"]["1h"][3].configure(text="")
+
     def column(widget):
         return widget.place_info()["relx"]
 

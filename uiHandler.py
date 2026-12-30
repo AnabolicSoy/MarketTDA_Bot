@@ -86,7 +86,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     btn_UpdateAndPredict.place(relx = 0.25, rely = 0.2)
 
     btn_PastPredictions = ctk.CTkButton(root,text = "Past Predictions",command = _pastPredictions, width = 160, height = 32)
-    btn_PastPredictions.place(relx = 0.25, rely = 0.25)
+    btn_PastPredictions.place(relx = 0.40, rely = 0.46)   # below the predictions
 
     check_KeepUpdated = ctk.CTkCheckBox(root,text = "Keep predictions updated", width = 200, height = 32)   # the same as the button above , by itself
     check_KeepUpdated.place(relx = 0.25, rely = 0.3)
