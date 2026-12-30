@@ -5,21 +5,22 @@ from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("POT_BACKEND_DISABLE_TENSORFLOW","1")   # POT computes the Wasserstein distance with numpy, but it also loads TensorFlow if it can, which takes seconds
 
-import gudhi as gd
 import numpy as np
-import pylab as pl
 
+# gudhi is imported where it is used : the window opens earlier without it
+# it takes seconds the first time , the window calls this in the background to answer meanwhile
 
+def LoadPackages():
 
-import matplotlib.pyplot as plt
-
-from gudhi.wasserstein import wasserstein_distance
-from gudhi.sklearn.rips_persistence import RipsPersistence
-from gudhi.datasets.generators import points
+    import gudhi.wasserstein
+    import gudhi.sklearn.rips_persistence
 
 
 
 def computePersistenceDistance( persistenceDiagram_1, persistenceDiagram_2 ):
+
+    import gudhi as gd
+    from gudhi.wasserstein import wasserstein_distance
 
     pd1 = np.array(persistenceDiagram_1)
     pd2 = np.array(persistenceDiagram_2)
@@ -37,6 +38,8 @@ def computePersistenceDistance( persistenceDiagram_1, persistenceDiagram_2 ):
 # epsilon : max edge length, None picks the smallest value that still gives the full persistence
 
 def computePersistence(pointCloud,epsilon = None):
+
+    from gudhi.sklearn.rips_persistence import RipsPersistence
 
     rips = RipsPersistence( homology_dimensions = [0,1] , threshold = np.inf if epsilon is None else epsilon )
 
@@ -139,6 +142,8 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = Non
 
 def generateDataManifold_Sphere(smp_,dim_,rad_):
 
+    from gudhi.datasets.generators import points
+
     print("---------------------------- Generating Sphere Data -------------------------------")
     gen_points = points.sphere(n_samples = smp_, ambient_dim = dim_, radius = rad_, sample = "random")
     print(gen_points)
@@ -147,6 +152,8 @@ def generateDataManifold_Sphere(smp_,dim_,rad_):
     return gen_points
 
 def generateDataManifold_Torus(smp_,dim_):
+
+    from gudhi.datasets.generators import points
 
     print("---------------------------- Generating Torus Data -------------------------------")
     gen_points = points.torus(n_samples = smp_, dim = dim_)

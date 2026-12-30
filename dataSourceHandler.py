@@ -5,7 +5,6 @@ import requests as req
 from datetime import datetime
 
 import sqlite3 as sql
-import openpyxl as opx
 
 import json
 
@@ -641,51 +640,57 @@ def DeleteLibrary_SQL(libraryName):
 
 ## Excel API ---------------------------------------- WPI
 
+def LoadWorkbook():
+
+    import openpyxl   # here, the window opens earlier without it
+
+    return openpyxl.load_workbook(xlFileAdr)
+
 def GetExcelDataCell(sheetName,row,col):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # GetExcelDataCell
 
 def GetExcelDataRow(sheetName,row,col_Start):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # GetExcelDataRow
 
 def GetExcelDataCol(sheetName,row_Start):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # GetExcelDataCol
 
 def GetExcelDataTable(sheetName,row_Start,col_Start):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # GetExcelDataTable
 
 def WriteExcelDataCell(sheetName,row,col,data):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # WriteExcelDataCell
 
 def WriteExcelRow(sheetName,row,col_Start,data):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # WriteExcelRow
 
 def WriteExcelCol(sheetName,row_Start,col,data):
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # WriteExcelCol
 
 def WriteExcelTable(sheetName,row_Start,col_Start,data):
      
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     wb.close()  # WriteExcelTable
@@ -694,7 +699,7 @@ def WriteExcelTable(sheetName,row_Start,col_Start,data):
 
 def ClearExcelSheet(sheetName):
     
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb[sheetName]
 
     sheet.delete_rows(1,int(sheet.max_row))
@@ -707,7 +712,7 @@ def ExcelDataDebug(array):
 
     print(" --- ExcelDataDebug --- ")
 
-    wb = opx.load_workbook(xlFileAdr) 
+    wb = LoadWorkbook() 
     sheet = wb["data_Debug"]
 
     count = 0

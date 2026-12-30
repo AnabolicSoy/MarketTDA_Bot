@@ -18,11 +18,8 @@ from datetime import datetime
 from threading import Thread
 
 import sqlite3 as sql
-import openpyxl as opx
 
 import numpy as np
-
-import matplotlib.pyplot as plt
 
 INTERVALS = ['1d','1h','15m']  # same order as the label arrays in uiHandler
 
@@ -245,6 +242,8 @@ def StoredTopology(): # rows of each period , by the start of the day or week
 
 
 def ProcessTopology(ShowProgress,known): # known : StoredTopology , these rows are not computed again
+
+    InBackground(tpm.LoadPackages,lambda: ShowProgress('1d',"topology"))()
 
     for period,(interval,candleMs,periodMs) in tpm.PERIODS.items():
 
@@ -511,6 +510,8 @@ def ShowPanels(fig,axs,title,panelTitles): # one title per panel , all of them b
 
     axs[-1].set_xlabel("1h candle, oldest first")
 
+    import matplotlib.pyplot as plt
+
     plt.show()
 
 
@@ -564,6 +565,8 @@ def DebugFunc_1():
 
     #plt.scatter( datalen, np.array(deltaArray) , c = boolArray , cmap = cmap , s = 5 )
     
+    import matplotlib.pyplot as plt   # here, the window opens earlier without it
+
     fig, axs = plt.subplots(nrows=2, ncols=1, layout="constrained")
 
     axs[0].scatter( datalen, np.array(retVal_1) , s = 5 )
@@ -670,6 +673,8 @@ def DebugFunc_3():
 
     
     datalen = np.arange(len(secondOrderDelta_MakerVolume))
+
+    import matplotlib.pyplot as plt
 
     fig, axs = plt.subplots(nrows=4, ncols=1, layout="constrained")
 

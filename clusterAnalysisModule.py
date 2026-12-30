@@ -3,16 +3,12 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
-from scipy.stats import t as studentT
-from sklearn.cluster import KMeans
-from sklearn.metrics import pairwise_distances, silhouette_score
 from threadpoolctl import threadpool_limits
 
 import dataProcessingModule as dpm
 import dataSourceHandler as dsh
+
+# openpyxl, scipy and sklearn are imported where they are used : the window opens seconds earlier without them
 
 # Natural clusters of the indicator spaces ( S0 , S1 , S2 in YOLO.drawio )
 #
@@ -50,6 +46,9 @@ def CheckData(interval): # one row per candle in every table, or the clusters wo
 
 
 def FitClusters(data): # number of clusters : the one with the best silhouette
+
+    from sklearn.cluster import KMeans
+    from sklearn.metrics import pairwise_distances, silhouette_score
 
     data = np.array(data, dtype=float)
     data = data[np.isfinite(data).all(axis=1)]
@@ -365,6 +364,7 @@ def NextCandleCorrelation(values, selected, week): # [i][j] : indicator i of the
         correlation[np.ix_(rows, columns)] = matrix
 
         if len(weeks) > 1:   # a single week does not tell what is chance
+            from scipy.stats import t as studentT
             error = np.sqrt((weeks ** 2).sum(axis=0) * len(weeks) / (len(weeks) - 1)) / len(candles)
             margin[np.ix_(rows, columns)] = studentT.ppf(0.975, len(weeks) - 1) * error
 
@@ -415,6 +415,8 @@ NEUTRAL, POSITIVE, NEGATIVE = (239, 239, 239), (111, 176, 242), (239, 132, 128) 
 
 def _fill(value, full): # grey at 0, full blue at +full, full red at -full
 
+    from openpyxl.styles import PatternFill
+
     share = min(abs(value) / full, 1)
     colour = [round(a + share * (b - a)) for a, b in zip(NEUTRAL, POSITIVE if value > 0 else NEGATIVE)]
 
@@ -430,6 +432,8 @@ def _numberFormat(values): # the same decimals for the whole row, two digits or 
 
 
 def _writeBlock(sheet, title, rows, columns, values, formats, colours, full): # below what the sheet already has
+
+    from openpyxl.styles import Alignment, Font
 
     # formats : one per row. colours : value that gives the colour of each cell, nan for grey text without a colour
 
@@ -454,6 +458,10 @@ def _writeBlock(sheet, title, rows, columns, values, formats, colours, full): # 
 
 
 def SaveIndicatorWorkbook(path, names, groups): # names , groups : from AnalyseIndicators
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
 
     periods = (('Training', 'training'), ('Test', 'test'))
     book = Workbook()

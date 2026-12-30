@@ -11,7 +11,6 @@ import TopologyModule as tpm
 import os 
 import sys
 from datetime import datetime,timezone
-from sklearn.linear_model import LinearRegression
 
 # name                  : model name in stored file
 # neuronStructure_Array : Nx1 array, for n in N, n = neuron count per compute layer
@@ -785,6 +784,8 @@ def EvaluateModel(name):
 
     norm = LoadNormalization(name)
     X_norm = ( X - norm['inputMean'] ) / norm['inputStd']
+
+    from sklearn.linear_model import LinearRegression     ## here , the window opens earlier without it
 
     linear = LinearRegression().fit( X_norm[train] , Y[train] )
 

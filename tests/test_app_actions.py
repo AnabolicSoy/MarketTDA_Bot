@@ -9,6 +9,7 @@ import tkinter
 from contextlib import closing
 from tkinter import messagebox
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -944,7 +945,7 @@ def test_first_debug_button_asks_for_the_processing_it_shows(oracle):
 
 @pytest.mark.parametrize("missing", ["1h", "15m"])
 def test_first_debug_button_asks_for_the_candles_it_compares(oracle, monkeypatch, missing):
-    monkeypatch.setattr(oracle.plt, "show", lambda: pytest.fail("an empty chart"))
+    monkeypatch.setattr(plt, "show", lambda: pytest.fail("an empty chart"))
     oracle.dsh.DeleteLibrary_SQL(f"rawData_{missing}_s")
     oracle.ProcessAllData()
     with pytest.raises(ValueError, match=f"there are no {missing} candles, import data first"):
@@ -1112,7 +1113,7 @@ def test_debug_buttons_run(oracle, name):
 def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, titles, table, columns):
     oracle.ProcessAllData()
     figures = []
-    monkeypatch.setattr(oracle.plt, "show", lambda: figures.append(oracle.plt.gcf()))
+    monkeypatch.setattr(plt, "show", lambda: figures.append(plt.gcf()))
     getattr(oracle, name)()
     assert [ax.get_title() for ax in figures[0].axes] == titles
     assert figures[0].axes[-1].get_xlabel() == "1h candle, oldest first"
@@ -1120,4 +1121,4 @@ def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, title
         shown = ax.lines[0].get_ydata() if ax.lines else np.ma.filled(ax.collections[0].get_offsets(), np.nan)[:, 1]
         np.testing.assert_allclose(shown, stored[-len(shown):])
         assert len(shown) >= len(stored) - 1  # the chart of the changes leaves the first candle out
-    oracle.plt.close(figures[0])
+    plt.close(figures[0])
