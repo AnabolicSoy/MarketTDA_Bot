@@ -383,9 +383,24 @@ def SplitByTime(sampleCount):
     return slice(0,trainEnd),slice(trainEnd,validationEnd),slice(validationEnd,sampleCount)
 
 
+def LoadSampleArray(name,file):
+
+    try:
+        return np.load( fileAdress + str(name) + "/" + file )
+
+    except PermissionError:     ## the file can be fine , here and without memory
+        raise ValueError(file + " is in use by another program : " + str(name) + ", try again")
+
+    except MemoryError:
+        raise
+
+    except Exception:     ## each kind of damage has its own
+        raise ValueError(file + " is missing or damaged : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
+
+
 def LoadSamples(name):
 
-    return np.load( fileAdress + str(name) + "/Input_Data.npy" ),np.load( fileAdress + str(name) + "/Output_Data.npy" )
+    return LoadSampleArray(name,"Input_Data.npy"),LoadSampleArray(name,"Output_Data.npy")
 
 
 def LoadNormalization(name):
@@ -640,12 +655,10 @@ def FitLeastAbsolute(X,Y):
 
 def EvaluateFormula(name,Y,reference):
 
-    path = fileAdress + str(name) + "/Formula_Data.npy"
-
-    if not os.path.exists(path):
+    if not os.path.exists( fileAdress + str(name) + "/Formula_Data.npy" ):
         return None
 
-    X = np.load(path)
+    X = LoadSampleArray(name,"Formula_Data.npy")
 
     train,_,test = SplitByTime(len(X))
 
@@ -746,7 +759,7 @@ def EvaluateModel(name):
     if output == 'DP':
         reference = np.full(len(Y),100.0)
     else:
-        reference = np.load( fileAdress + str(name) + "/Current_Data.npy" )[:,index]
+        reference = LoadSampleArray(name,"Current_Data.npy")[:,index]
 
     train,_,test = SplitByTime(len(X))
 

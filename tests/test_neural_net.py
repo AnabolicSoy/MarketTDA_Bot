@@ -566,6 +566,30 @@ def test_model_of_the_project_without_its_normalization_says_what_to_do(monkeypa
     assert nnm.ReportModels({"m": settings}) == []
 
 
+@pytest.mark.parametrize("file, content", [("Input_Data", b""), ("Output_Data", None), ("Output_Data", b""), ("Current_Data", None),
+                                           ("Current_Data", b"\x93NUMPY"), ("Formula_Data", b"")])
+def test_missing_or_damaged_samples_do_not_stop_the_next_models(capsys, file, content):
+    ranges_by_hour(300)
+    for name in ("m", "next"):
+        create(name, types=("V", "T"), outputs=("DHL",))
+        nnm.TrainModel(name, 1, 32, 5)
+    os.remove(f"NN/m/{file}.npy")
+    if content is not None:
+        with open(f"NN/m/{file}.npy", "wb") as f:
+            f.write(content)
+    settings = ("1h", ["V", "T"], 0, "DHL")
+    assert nnm.ReportModels({"m": settings, "next": settings}) == ["m"]
+    assert f"m : {file}.npy is missing or damaged : m, delete the folder of the model and run" in capsys.readouterr().out
+
+
+def test_samples_in_use_by_another_program_are_not_damaged(monkeypatch):
+    def refuse(path):
+        raise PermissionError(path)
+    monkeypatch.setattr(nnm.np, "load", refuse)
+    with pytest.raises(ValueError, match="Input_Data.npy is in use by another program : m, try again"):
+        nnm.LoadSamples("m")
+
+
 @pytest.mark.parametrize("quarters", [0, 299 * 4])
 def test_prediction_says_when_the_15m_candles_are_missing(quarters):
     """As after an update of the 1h candles only: there are enough of them, and none is wrong."""
