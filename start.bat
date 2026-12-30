@@ -4,6 +4,12 @@ rem Opens the program with a double click. The first time it also installs the p
 cd /d "%~dp0"
 set "PYTHON=.venv\Scripts\python.exe"
 
+rem Inside a ZIP, Windows takes out only the file that is opened
+if not exist requirements.txt (
+    echo The other files of the program are not here. If this is inside a ZIP, extract all of it first and open the file in the new folder.
+    goto failed
+)
+
 if exist "%PYTHON%" goto packages
 echo Preparing the program, only the first time. It takes some minutes.
 py -3.13 -m venv .venv 2>nul

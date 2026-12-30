@@ -74,6 +74,14 @@ def test_double_click_installs_the_packages_until_it_works_once(tmp_path, code, 
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_double_click_inside_the_zip_says_to_extract_it(tmp_path):
+    shutil.copy(ROOT / "start.bat", tmp_path)  # Windows takes only this file out of it
+    run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=60)
+    assert run.returncode == 1 and "extract all of it" in run.stdout
+    assert not (tmp_path / ".venv").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 def test_second_double_click_during_the_installation_says_to_wait(tmp_path):
     venv.create(tmp_path / ".venv")  # pip is not there yet, as in the first seconds of the other window
     assert "If another window is installing them, wait for it" in run_starter(tmp_path)
