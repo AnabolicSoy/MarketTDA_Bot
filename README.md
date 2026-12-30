@@ -15,6 +15,8 @@ some unfinished code is a result of pure math conjecture and the ideas at the ti
 Use Python 3.14, 3.13 or 3.12, all tested: the packages can not be installed with 3.11 or older, and not yet with 3.15, the one that python.org shows first.
 On Windows it must be the x64 one, also on a computer with an ARM processor.
 Run every command from the project folder.
+Keep that folder outside OneDrive (in many computers the Desktop and Documents are inside it): it would send the packages,
+and the data base after each update, to the internet.
 
     pip install -r requirements.txt
     python The_Market_Oracle.py
