@@ -223,6 +223,17 @@ def startupSQLiteDataSources():
 lockIsMine = False
 
 @contextmanager
+def ExplainReadOnlyFolder(): # "unable to open database file" does not say that the folder is the problem, as in Program Files
+
+    try:
+        yield
+    except sql.OperationalError as error:
+        if getattr(error, 'sqlite_errorcode', 0) & 255 not in (sql.SQLITE_CANTOPEN, sql.SQLITE_READONLY):  # the other bits are details
+            raise
+        raise ValueError(f"the program can not write in its folder, move it to another one, such as Documents. It is now in {baseAdress}") from error
+
+
+@contextmanager
 def OnlyThisProgram(): # can be used again inside itself
 
     global lockIsMine
@@ -231,23 +242,25 @@ def OnlyThisProgram(): # can be used again inside itself
         yield
         return
 
-    lock = sql.connect(baseAdress + '/SQLite/market.db-busy', timeout=0, isolation_level=None)
+    with ExplainReadOnlyFolder():
 
-    try:
+        lock = sql.connect(baseAdress + '/SQLite/market.db-busy', timeout=0, isolation_level=None)
 
         try:
-            lock.execute("BEGIN EXCLUSIVE")
-        except sql.OperationalError as error:
-            if "locked" not in str(error):
-                raise
-            raise ValueError("another window of the program is working, wait until it ends and try again") from error
 
-        lockIsMine = True
-        yield
+            try:
+                lock.execute("BEGIN EXCLUSIVE")
+            except sql.OperationalError as error:
+                if "locked" not in str(error):
+                    raise
+                raise ValueError("another window of the program is working, wait until it ends and try again") from error
 
-    finally:
-        lockIsMine = False
-        lock.close()  # OnlyThisProgram
+            lockIsMine = True
+            yield
+
+        finally:
+            lockIsMine = False
+            lock.close()  # OnlyThisProgram
 
 
 ## BINANCE API -------------------------------------- WPI

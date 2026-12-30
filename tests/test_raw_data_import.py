@@ -579,6 +579,26 @@ def test_a_broken_disk_is_not_called_another_window(monkeypatch):
                 pytest.fail("without the lock another window could write too")
 
 
+def test_folder_that_can_not_be_written_is_explained(tmp_path, monkeypatch):
+    monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))  # without the folder SQLite, the same error as without permission
+    with pytest.raises(ValueError, match="can not write in its folder, move it to another one"):
+        with dsh.OnlyThisProgram():
+            pytest.fail("without the lock another window could write too")
+
+
+def test_database_that_can_only_be_read_is_explained(tmp_path):
+    # The lock can be taken when its file is there from a program with permission, the error comes when the candles are stored
+    path = tmp_path / "market.db"
+    with closing(sqlite3.connect(path)) as candles:
+        candles.execute("CREATE TABLE candles(x)")
+    path.chmod(0o444)
+    with closing(sqlite3.connect(path)) as candles, pytest.raises(ValueError, match="can not write in its folder"):
+        with dsh.OnlyThisProgram():
+            candles.execute("INSERT INTO candles VALUES (1)")
+    with lock_of_another_program():  # the lock was given back
+        pass
+
+
 def test_program_that_fails_leaves_the_others_work():
     with pytest.raises(SystemExit):
         with dsh.OnlyThisProgram():
