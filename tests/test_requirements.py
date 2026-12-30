@@ -112,6 +112,24 @@ def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_writ
     assert "move this folder to one where you can write" in run_starter(tmp_path)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+@pytest.mark.parametrize("command, works", [(f'@"{Path(sys.base_prefix) / "python.exe"}" %*', True), ("@exit /b 1", False)])
+def test_double_click_finds_a_python_without_py(tmp_path, command, works):
+    """The one of the Microsoft Store and others only have the command python. The second one here is of another version."""
+    commands, program = tmp_path / "commands", tmp_path / "program"
+    commands.mkdir()
+    program.mkdir()
+    (commands / "python.bat").write_text(command)
+    (program / "requirements-window.txt").write_text("")  # nothing to install
+    (program / "The_Market_Oracle.py").write_text("import sys; print('opened with', sys.prefix)")
+    shutil.copy(ROOT / "start.bat", program)
+    env = dict(os.environ, PATH=os.pathsep.join([str(commands), os.path.join(os.environ["SystemRoot"], "System32")]))
+    run = subprocess.run(["cmd", "/d", "/c", str(program / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True,
+                         errors="replace", timeout=LIMIT, env=env)
+    assert (f"opened with {program / '.venv'}" in run.stdout, "Install Python" in run.stdout) == (works, not works), run.stdout
+    assert run.returncode == (0 if works else 1)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the runtime of Visual C++ is a file of Windows")
 @pytest.mark.parametrize("first", ["LoadPackages()", "computePersistenceDistance([[0, 1]], [[0, 2]])"])
 def test_topology_does_not_need_visual_c_from_windows(first):
