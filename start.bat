@@ -1,7 +1,8 @@
 @echo off
 rem Opens the program with a double click. The first time it also installs the packages of the window in .venv
 
-cd /d "%~dp0"
+rem Not cd, it can not enter a network folder. pushd gives such a folder a letter until popd
+pushd "%~dp0"
 set "PYTHON=.venv\Scripts\python.exe"
 
 rem Inside a ZIP, Windows takes out only the file that is opened
@@ -42,8 +43,10 @@ echo Opening the program, it takes some seconds.
 "%PYTHON%" The_Market_Oracle.py
 rem A crash of Python has a negative code, that "errorlevel 1" does not see
 if not "%ERRORLEVEL%"=="0" goto failed
+popd
 exit /b 0
 
 :failed
 pause
+popd
 exit /b 1

@@ -1,4 +1,5 @@
 import ast
+import os
 import re
 import shutil
 import subprocess
@@ -125,3 +126,16 @@ print(path.value)"""
     run = subprocess.run([sys.executable, "-c", block], capture_output=True, errors="replace", timeout=100)
     assert run.returncode == 0, run.stderr
     assert "sklearn" in run.stdout.splitlines()[-1]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_double_click_works_in_a_network_folder(tmp_path):
+    r"""cmd can not enter a folder such as \\server\folder, pushd gives it a letter until popd."""
+    network = Path(rf"\\localhost\{tmp_path.drive[0]}$", *tmp_path.parts[1:])
+    if not os.path.exists(network):
+        pytest.skip("this computer does not share its disk with itself")
+    (tmp_path / ".venv").write_text("")  # stops at the first step after finding the files of the program
+    assert "The folder .venv could not be created" in run_starter(network)
+    lines = (ROOT / "start.bat").read_text().splitlines()
+    before = [lines[x - 1] for x, line in enumerate(lines) if line.startswith("exit /b")]
+    assert before == ["popd", "popd"]
