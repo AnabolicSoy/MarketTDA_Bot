@@ -580,6 +580,18 @@ def test_networks_without_keras_say_what_to_install(monkeypatch):
         bt.SeedNetworks(3, bt.Settings())
 
 
+def test_networks_say_what_windows_needs_when_tensorflow_does_not_start(monkeypatch):
+    class Broken:
+        def find_spec(self, name, *_):
+            if name == "keras":
+                raise ImportError("DLL load failed while importing _pywrap_tensorflow_internal")
+
+    monkeypatch.delitem(sys.modules, "keras", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [Broken(), *sys.meta_path])
+    with pytest.raises(bt.CannotRun, match="Visual C.. Redistributable .x64.: DLL load failed"):
+        bt.SeedNetworks(3, bt.Settings())
+
+
 def test_chart_that_can_not_be_written_is_explained(tmp_path):
     """The results are already on the screen, only the chart is missing."""
     path = tmp_path / "x.png"

@@ -600,6 +600,20 @@ def test_training_without_keras_says_what_to_install(monkeypatch, capsys):
     assert not os.path.exists("NN/m")
 
 
+def test_training_says_what_windows_needs_when_tensorflow_does_not_start(monkeypatch, capsys):
+    class Broken:
+        def find_spec(self, name, *_):
+            if name == "keras":
+                raise ImportError("DLL load failed while importing _pywrap_tensorflow_internal")
+
+    monkeypatch.setattr(nnm, "minimumDays", 1)
+    fill_processed(predictable_candles())
+    monkeypatch.delitem(sys.modules, "keras", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [Broken(), *sys.meta_path])
+    assert nnm.ReportModels({"m": ("1h", ["P0"], 0, "DP")}) == ["m"]
+    assert "install the Microsoft Visual C++ Redistributable (x64) : DLL load failed" in capsys.readouterr().out
+
+
 def test_samples_that_do_not_fit_in_memory_are_not_damaged(monkeypatch):
     def fail(path):
         raise MemoryError

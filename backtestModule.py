@@ -230,6 +230,9 @@ class SeedNetworks:
         except ModuleNotFoundError as error:  # keras, or tensorflow when only that one is missing
             raise CannotRun(f"{error.name} is not installed, install the packages of requirements.txt first, "
                             "the README says how") from error
+        except ImportError as error:  # tensorflow needs files that no package brings
+            raise CannotRun("tensorflow does not start, on Windows install the Microsoft Visual C++ Redistributable (x64): "
+                            f"{error}") from error
         import tensorflow as tf
 
         def dense(size, activation=None):
