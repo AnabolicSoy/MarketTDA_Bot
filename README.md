@@ -12,7 +12,7 @@ some unfinished code is a result of pure math conjecture and the ideas at the ti
 
 ## How to use
 
-Use Python 3.13 or 3.12, both tested: the packages can not be installed with 3.14 yet, nor with 3.11 or older.
+Use Python 3.14, 3.13 or 3.12, all tested: the packages can not be installed with 3.11 or older.
 Run every command from the project folder.
 
     pip install -r requirements.txt

@@ -10,7 +10,9 @@ py -3.13 -m venv .venv 2>nul
 if not errorlevel 1 goto packages
 py -3.12 -m venv .venv 2>nul
 if not errorlevel 1 goto packages
-echo The folder .venv could not be created. Install Python 3.13 or 3.12 from python.org, or move this folder to one where you can write, and open this file again.
+py -3.14 -m venv .venv 2>nul
+if not errorlevel 1 goto packages
+echo The folder .venv could not be created. Install Python 3.14, 3.13 or 3.12 from python.org, or move this folder to one where you can write, and open this file again.
 goto failed
 
 :packages
