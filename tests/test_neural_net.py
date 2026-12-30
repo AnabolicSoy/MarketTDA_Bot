@@ -942,6 +942,16 @@ def test_past_ranges_are_what_the_program_predicted_then(monkeypatch, name, inte
         forget_last(interval)
 
 
+def test_past_ranges_know_the_previous_candles_when_the_model_does(monkeypatch):
+    random_hours()
+    metaData = {"modelTimeInerval": "1h", "dataType_Array": ["V"], "regressionMod": 1, "outputIndex_Array": ["DHL"]}
+    monkeypatch.setattr(nnm, "ReadMetaData", lambda name: metaData)
+    monkeypatch.setattr(nnm, "PredictSamples", lambda name, X: X @ np.arange(1, X.shape[1] + 1).reshape(-1, 1))  # another weight for each input
+    past = nnm.PastRanges("m")
+    forget_last("1h")
+    assert past[-1, :2].tolist() == pytest.approx([nnm.NextOpenTime("1h"), nnm.PredictNextCandle("m")["DHL"]])
+
+
 @pytest.mark.parametrize("name, lost", [("DHL_1h_V", 1), (None, 24)])
 def test_past_ranges_leave_out_what_a_stop_of_the_exchange_cut(monkeypatch, name, lost):
     """The candle after it is not the next one, and 24 candles are then more than 24 hours."""
