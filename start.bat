@@ -13,17 +13,13 @@ if not exist requirements-window.txt (
 
 if exist "%PYTHON%" goto packages
 echo Preparing the program, only the first time. It takes some minutes.
-py -3.13 -m venv .venv 2>nul
-if not errorlevel 1 goto packages
-py -3.12 -m venv .venv 2>nul
-if not errorlevel 1 goto packages
-py -3.14 -m venv .venv 2>nul
-if not errorlevel 1 goto packages
+rem Some packages only exist for x64, not for the Python of 32 bits nor for the one of ARM processors, which can use the x64 one
+set "FITS=import sys, sysconfig; sys.exit(sysconfig.get_platform() != 'win-amd64' or not (3, 12) <= sys.version_info[:2] <= (3, 14))"
 rem Not every installation has py, the one of the Microsoft Store only has python. With call, because it can be another .bat
-call python -c "import sys; sys.exit(not (3, 12) <= sys.version_info[:2] <= (3, 14))" >nul 2>&1
-if not errorlevel 1 call python -m venv .venv 2>nul
-if not errorlevel 1 goto packages
-echo The folder .venv could not be created. Install Python 3.14, 3.13 or 3.12 from python.org, or move this folder to one where you can write, and open this file again.
+for %%p in ("py -3.13" "py -3.12" "py -3.14" "python" "py -3.13-64" "py -3.12-64" "py -3.14-64") do (
+    call %%~p -c "%FITS%" >nul 2>&1 && call %%~p -m venv .venv 2>nul && goto packages
+)
+echo The folder .venv could not be created. Install Python 3.14, 3.13 or 3.12 from python.org, the x64 one also on a computer with an ARM processor, or move this folder to one where you can write, and open this file again.
 goto failed
 
 :packages

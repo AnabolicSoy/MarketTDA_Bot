@@ -113,13 +113,14 @@ def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_writ
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
-@pytest.mark.parametrize("command, works", [(f'@"{Path(sys.base_prefix) / "python.exe"}" %*', True), ("@exit /b 1", False)])
-def test_double_click_finds_a_python_without_py(tmp_path, command, works):
-    """The one of the Microsoft Store and others only have the command python. The second one here is of another version."""
+@pytest.mark.parametrize("change, works", [("", True), ("sys.version_info = (3, 11, 9)", False), ("sys.version = sys.version.replace('AMD64', 'ARM64')", False)])
+def test_double_click_finds_a_python_without_py(tmp_path, change, works):
+    """The one of the Microsoft Store and others only have the command python. An old one, or one that is not x64, can not install the packages."""
     commands, program = tmp_path / "commands", tmp_path / "program"
     commands.mkdir()
     program.mkdir()
-    (commands / "python.bat").write_text(command)
+    (commands / "sitecustomize.py").write_text(f"import sys; {change}")  # Python runs it when it starts
+    (commands / "python.bat").write_text(f'@set "PYTHONPATH={commands}"\n@"{Path(sys.base_prefix) / "python.exe"}" %*')
     (program / "requirements-window.txt").write_text("")  # nothing to install
     (program / "The_Market_Oracle.py").write_text("import sys; print('opened with', sys.prefix)")
     shutil.copy(ROOT / "start.bat", program)
