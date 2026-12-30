@@ -12,12 +12,15 @@ import numpy as np
 
 def LoadPackages():
 
+    import sklearn   # first : POT , that gudhi.wasserstein uses , needs the msvcp140.dll that it brings , not every Windows has one
     import gudhi.wasserstein
     import gudhi.sklearn.rips_persistence
 
 
 
 def computePersistenceDistance( persistenceDiagram_1, persistenceDiagram_2 ):
+
+    LoadPackages()
 
     import gudhi as gd
     from gudhi.wasserstein import wasserstein_distance

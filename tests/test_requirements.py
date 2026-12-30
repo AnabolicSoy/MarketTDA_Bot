@@ -108,3 +108,20 @@ def test_second_double_click_during_the_installation_says_to_wait(tmp_path):
 def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_written(tmp_path):
     (tmp_path / ".venv").write_text("")  # the folder can not be created, as in one where nobody can write
     assert "move this folder to one where you can write" in run_starter(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the runtime of Visual C++ is a file of Windows")
+@pytest.mark.parametrize("first", ["LoadPackages()", "computePersistenceDistance([[0, 1]], [[0, 2]])"])
+def test_topology_does_not_need_visual_c_from_windows(first):
+    """POT needs msvcp140.dll and does not bring it. Not every Windows has it, scikit-learn brings its own."""
+    block = f"""import ctypes, sys
+sys.path.insert(0, {str(ROOT)!r})
+import TopologyModule
+TopologyModule.{first}
+windows, path = ctypes.WinDLL("kernel32"), ctypes.create_unicode_buffer(1000)
+windows.GetModuleHandleW.restype = ctypes.c_void_p
+windows.GetModuleFileNameW(ctypes.c_void_p(windows.GetModuleHandleW("msvcp140.dll")), path, 1000)
+print(path.value)"""
+    run = subprocess.run([sys.executable, "-c", block], capture_output=True, errors="replace", timeout=100)
+    assert run.returncode == 0, run.stderr
+    assert "sklearn" in run.stdout.splitlines()[-1]
