@@ -10,6 +10,8 @@ import json
 
 import os 
 
+import ssl
+
 import sys
 
 import time
@@ -291,6 +293,30 @@ FUTURES_URL = 'https://fapi.binance.com/fapi/v1'
 PAGE_LIMIT = 1000
 
 binanceSession = req.Session()  # keeps the connection open, a long import needs over 100 requests
+
+
+# requests only trusts its own list of certificates. An antivirus, or the network of a company, that opens the secure connections
+# adds one to Windows, where the browsers and pip find it
+
+class WindowsCertificates(req.adapters.HTTPAdapter): # that list and these
+
+    def init_poolmanager(self, *args, **options):
+
+        try:
+            self.context = ssl.create_default_context()
+        except ssl.SSLError:  # one of Windows is damaged, older versions of Python read none then
+            self.context = ssl.create_default_context(cafile=req.certs.where())
+
+        self.context.verify_flags &= ~ssl.VERIFY_X509_STRICT  # since Python 3.13 it refuses the incomplete ones, that many of these are
+
+        super().init_poolmanager(*args, ssl_context=self.context, **options)
+
+    def proxy_manager_for(self, proxy, **options):
+
+        return super().proxy_manager_for(proxy, ssl_context=self.context, **options)
+
+
+binanceSession.mount('https://', WindowsCertificates())
 
 
 def RawTableName(time_interval, spot_true_futures_false):

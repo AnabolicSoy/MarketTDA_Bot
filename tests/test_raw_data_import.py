@@ -1,6 +1,7 @@
 import os
 import shutil
 import sqlite3
+import ssl
 import subprocess
 import sys
 import threading
@@ -618,6 +619,33 @@ def test_a_broken_disk_is_not_called_another_window(monkeypatch):
         with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
             with dsh.OnlyThisProgram():
                 pytest.fail("without the lock another window could write too")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the certificates of Windows")
+def test_certificates_that_were_added_to_windows_are_trusted(monkeypatch):
+    """An antivirus, or the network of a company, that opens the secure connections adds its own one there, and requests does not know it."""
+    added = ssl.create_default_context(cafile=dsh.req.certs.where()).get_ca_certs(binary_form=True)[0]
+    monkeypatch.setattr(ssl, "enum_certificates", lambda store: [(added, "x509_asn", True)] if store == "ROOT" else [])
+    adapter = dsh.WindowsCertificates()
+    for manager in (adapter.poolmanager, adapter.proxy_manager_for("http://proxy:8080")):
+        context = manager.connection_pool_kw["ssl_context"]
+        assert context.get_ca_certs(binary_form=True) == [added]
+        assert (context.verify_mode, context.check_hostname) == (ssl.CERT_REQUIRED, True)
+        assert not context.verify_flags & ssl.VERIFY_X509_STRICT  # many of them are incomplete
+    for url in (dsh.SPOT_URL, dsh.FUTURES_URL):
+        assert isinstance(dsh.binanceSession.get_adapter(url), dsh.WindowsCertificates)
+
+
+def test_a_damaged_certificate_in_windows_does_not_stop_the_program(monkeypatch):
+    create = ssl.create_default_context
+
+    def damaged(**options):
+        if not options:
+            raise ssl.SSLError("not enough data")  # what older versions of Python do
+        return create(**options)
+
+    monkeypatch.setattr(ssl, "create_default_context", damaged)
+    assert len(dsh.WindowsCertificates().context.get_ca_certs()) > 50  # the list of requests
 
 
 def test_folder_that_can_not_be_written_is_explained(tmp_path, monkeypatch):
