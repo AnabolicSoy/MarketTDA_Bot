@@ -75,7 +75,7 @@ def BusyWindow(): # the window during a long job
         KeepAlive()  # the clicks of the last step, while the buttons are still disabled
     finally:
         dsh.onRows = previousOnRows
-        rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
+        rootUI.protocol("WM_DELETE_WINDOW", CloseWindow)
         uih.setButtonState(rootUI,"normal")
         UpdateUI() # Busy Window
 
@@ -445,6 +445,14 @@ def CollectGarbage(): # while the window is open. Not automatically , it can hap
     gc.collect()
 
     rootUI.after(60000,CollectGarbage)
+
+
+def CloseWindow(): # and its timers , the program goes on while a chart is open and there they would write errors in the terminal
+
+    for timer in rootUI.tk.splitlist(rootUI.tk.call("after","info")):
+        rootUI.tk.call("after","cancel",timer)
+
+    rootUI.destroy()
 
 
 def ClearPredictions():
@@ -875,6 +883,8 @@ def DebugFunc_3():
 if __name__ == "__main__":
 
     rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_news , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict,ShowPastPredictions)
+
+    rootUI.protocol("WM_DELETE_WINDOW", CloseWindow)
 
     UpdateUI()
 

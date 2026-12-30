@@ -140,7 +140,7 @@ def test_buttons_are_disabled_during_an_import(oracle, monkeypatch):
 
 def test_window_closes_as_usual_after_a_job(oracle, monkeypatch):
     run_import(oracle, monkeypatch, lambda: None)
-    assert oracle.rootUI.on_close == oracle.rootUI.destroy
+    assert oracle.rootUI.on_close == oracle.CloseWindow
 
 
 def test_failed_import_leaves_the_window_usable(oracle, monkeypatch):
@@ -483,6 +483,28 @@ def test_a_closed_chart_does_not_end_the_program_during_a_job(oracle, tmp_path):
     env = {**os.environ, "PYTHONPATH": os.path.dirname(oracle.__file__)}
     run = subprocess.run([sys.executable, "-c", code, oracle.__file__], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert (run.returncode, run.stdout.split()[-1:]) == (0, ["freed"]), run.stderr
+
+
+def test_closing_the_window_with_a_chart_open_writes_no_errors(oracle, tmp_path):
+    code = """if True:
+        import runpy, sys, time, tkinter
+        import uiHandler
+
+        def mainloop(root):
+            root.withdraw()
+            chart = tkinter.Tcl()  # a chart has its own too, that goes on without the main window
+            root.tk.call(root.protocol("WM_DELETE_WINDOW"))  # what a click on the X does
+            end = time.monotonic() + 0.5
+            while time.monotonic() < end:
+                chart.eval("update")
+            print("closed")
+
+        uiHandler.ctk.CTk.mainloop = mainloop
+        runpy.run_path(sys.argv[1], run_name="__main__")"""
+    env = {**os.environ, "PYTHONPATH": os.path.dirname(oracle.__file__)}
+    run = subprocess.run([sys.executable, "-c", code, oracle.__file__], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert (run.returncode, run.stdout.split()[-1:]) == (0, ["closed"]), run.stderr
+    assert "invalid command name" not in run.stderr
 
 
 @pytest.fixture
