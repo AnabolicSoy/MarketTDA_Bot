@@ -347,14 +347,21 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
     if DHL is None:
         return "---"
 
+    hour = nnm.RunningHour() if candles == '1h' else None
+
     if running is None:
         highest = lowest = float(dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0])
         limit = 1 + PRICE_MARGIN * max(0,DHL - 100) / 100
     else: # while its range is below the high limit , no price is further than that from the lowest and the highest ones so far ( 79% to 83% )
-        highest,lowest,_,_ = nnm.RunningHour()
+        highest,lowest,_,_ = hour
         limit = running[2] / 100
 
-    return f"{highest/limit:.0f} to {lowest*limit:.0f} (80%)"
+    low,high = highest / limit , lowest * limit
+
+    if hour is not None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
+        low,high = min(low,hour[1]) , max(high,hour[0])
+
+    return f"{low:.0f} to {high:.0f} (80%)"
 
 
 shownCandles = {}   # open time of the candle of each prediction in the window
@@ -636,11 +643,12 @@ def ShowPastPredictions(): # the ones that the program would have made before ea
     for ax,(title,rows) in zip(axs[:,0],past.items()):
 
         times = rows[:,0].astype('int64').astype('datetime64[ms]')
-        predicted,real = rows[:,1] - 100 , rows[:,2] - 100
+        predicted,real,moved = rows[:,1:].T - 100
         low,high = [ predicted * x for x in RANGE_MARGIN ]
         inside = ( low <= real ) & ( real <= high )
+        pricesInside = moved <= predicted * PRICE_MARGIN
 
-        ax.set_title(f"{title} : {inside.mean()*100:.0f} % of the last {len(rows)} stayed between the limits")
+        ax.set_title(f"{title} : of the last {len(rows)}, {inside.mean()*100:.0f} % of the ranges and {pricesInside.mean()*100:.0f} % of the prices stayed between their limits")
 
         times,predicted,real,low,high,inside = [ x[-168:] for x in (times,predicted,real,low,high,inside) ]   # a week of hours , more points can not be told apart
 

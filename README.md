@@ -45,7 +45,8 @@ With "Keep predictions updated" the window does the same by itself when a candle
 it says so below the option and tries again.
 
 "Past Predictions" opens a chart with the predictions that the program would have made in the last days, next to what happened,
-and says how many of the last 1000 stayed between the limits. The models of the project were trained before those candles.
+and says how many of the last 1000 ranges and prices stayed between their limits. The models of the project were trained before
+those candles.
 
 The other buttons do one step at a time:
 
@@ -68,7 +69,7 @@ When it leaves them, it goes up about as often as down.
 
 The predictions do not know the calendar of the news: in the candle with the US inflation or jobs figures (8:30 in New York)
 or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one in 1h, and 2.5 to 4.5 times in 15m.
-In the hour of the 40 decisions of the Fed from 2022 to 2026, the price stayed between its two limits only twice.
+In the 40 decisions of the Fed from 2022 to 2026, the price stayed between the two limits in only 8 of the 1h candles and 2 of the 15m ones.
 The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year;
 in a year without dates the window says that they are missing).
 

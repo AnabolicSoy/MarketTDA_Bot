@@ -925,20 +925,24 @@ def forget_last(interval):
 def test_past_ranges_are_what_the_program_predicted_then(monkeypatch, name, interval):
     monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
     random_hours()
-    past = nnm.PastRanges(name)
     step = dsh.INTERVAL_MS[interval]
-    candles = dsh.GetDataArray_SQL(f"rawData_{interval}_s", "openTime,high,low")
+    dsh.cursor.execute(f"UPDATE rawData_{interval}_s SET close = low + (high - low) * (openTime / {step} % 5) / 4")  # from the bottom to the top
+    past = nnm.PastRanges(name)
+    candles = dsh.GetDataArray_SQL(f"rawData_{interval}_s", "openTime,high,low,close")
     ahead = 24 if name is None else 1
     assert len(past) == len(candles) - 167 - ahead  # the first one needs 168 candles, the last one what came after it
     for _ in range(ahead):
         forget_last(interval)
-    for openTime, predicted, real in past[:-4:-1]:
+    for openTime, predicted, real, moved in past[:-7:-1]:
         assert openTime == nnm.NextOpenTime(interval)
         now = nnm.PredictNextDay() if name is None else nnm.PredictNextCandle(name)["DHL"]
         assert predicted == pytest.approx(now, abs=1e-9)
-        after = [(high, low) for time, high, low in candles if openTime <= time < openTime + ahead * step]
+        after = [(high, low) for time, high, low, _ in candles if openTime <= time < openTime + ahead * step]
         assert len(after) == ahead
-        assert real == pytest.approx(max(x for x, _ in after) / min(x for _, x in after) * 100)
+        highest, lowest = max(x for x, _ in after), min(x for _, x in after)
+        assert real == pytest.approx(highest / lowest * 100)
+        last_close, = [close for time, _, _, close in candles if time == openTime - step]
+        assert moved == pytest.approx(max(highest / last_close, last_close / lowest) * 100)
         forget_last(interval)
 
 
@@ -966,7 +970,7 @@ def test_past_ranges_leave_out_what_a_stop_of_the_exchange_cut(monkeypatch, name
 def test_past_ranges_without_enough_candles_are_none(monkeypatch, count):
     monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
     random_hours(count)
-    assert nnm.PastRanges("DHL_1h_Q").shape == nnm.PastRanges(None).shape == (0, 3)
+    assert nnm.PastRanges("DHL_1h_Q").shape == nnm.PastRanges(None).shape == (0, 4)
 
 
 # ---- PredictRunningHour

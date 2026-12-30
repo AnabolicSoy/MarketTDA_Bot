@@ -723,7 +723,23 @@ def test_prices_of_a_running_hour_follow_from_its_highest_and_lowest_ones(oracle
     oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
     oracle.PredictCandle()
     assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 49671 to 50835 (80%) "]  # 50500 / 1.0167 , 50000 * 1.0167
-    assert prediction_texts(oracle, "1d")[2] == " Price : 48393 to 52490 (80%) "  # from the close before the hour, as the range
+
+
+@pytest.mark.parametrize("high, low, expected", [
+    ("50500", "50300", "48393 to 52490 (80%)"),  # 1.2 times the range of 3.456 % from the close before the hour
+    ("50500", "48000", "48000 to 52490 (80%)"),  # already lower
+    ("53000", "50300", "48393 to 53000 (80%)"),  # already higher
+])
+def test_prices_of_the_next_24_hours_hold_what_already_happened(oracle, monkeypatch, high, low, expected):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    set_last_close(oracle, "1h", "50400")
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["50400", high, low, "50400", "1", 1, "1", last_open + HOUR]])  # the first of the running hour
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[2] == f" Price : {expected} "
+    assert prediction_texts(oracle, "15m")[2] == " Price : 50099 to 50702 (80%) "  # that candle is before the next one of 15m
 
 
 @pytest.mark.parametrize("high, expected", [
@@ -1480,20 +1496,22 @@ def show_past(oracle, monkeypatch):
 
 
 def past_ranges(*ranges):
-    """As nnm.PastRanges gives them: open time, predicted and real, the high as a percentage of the low."""
-    return np.array([[i * HOUR, 100 + predicted, 100 + real] for i, (predicted, real) in enumerate(ranges)])
+    """As nnm.PastRanges gives them: open time, predicted, real and how far the price went, the high as a percentage of the low."""
+    return np.array([[i * HOUR, 100 + predicted, 100 + real, 100 + (moved[0] if moved else real)]
+                     for i, (predicted, real, *moved) in enumerate(ranges)])
 
 
 def test_past_predictions_are_compared_with_what_happened(oracle, monkeypatch):
-    # the limits of a prediction of 1 % are 0.55 and 1.9 %
-    past = {"DHL_15m_V": past_ranges((1, 0.54), (1, 0.56), (1, 1.89), (1, 1.91), (2, 1.91)),
+    # the limits of a prediction of 1 % are 0.55 and 1.9 %, and the price does not go further than 1.2 %
+    past = {"DHL_15m_V": past_ranges((1, 0.54, 0.54), (1, 0.56, 0.5), (1, 1.89, 1.19), (1, 1.91, 1.21), (2, 1.91, 1.91)),
             "DHL_1h_Q": past_ranges(*[(1, 1)] * 3, (1, 3)),
             None: past_ranges(*[(1, 9)] * 500, *[(4, 3)] * 1000)}  # only the last thousand count
     monkeypatch.setattr(oracle.nnm, "PastRanges", past.get)
     figure = show_past(oracle, monkeypatch)
-    assert [ax.get_title() for ax in figure.axes] == ["next 15m candle : 60 % of the last 5 stayed between the limits",
-                                                      "next 1h candle : 75 % of the last 4 stayed between the limits",
-                                                      "next 24 hours : 100 % of the last 1000 stayed between the limits"]
+    assert [ax.get_title() for ax in figure.axes] == [
+        "next 15m candle : of the last 5, 60 % of the ranges and 80 % of the prices stayed between their limits",
+        "next 1h candle : of the last 4, 75 % of the ranges and 75 % of the prices stayed between their limits",
+        "next 24 hours : of the last 1000, 100 % of the ranges and 100 % of the prices stayed between their limits"]
     legend, = figure.legends
     names = [text.get_text() for text in legend.get_texts()]
     assert names == ["limits (80%)", "predicted", "real", "real, outside the limits"]
@@ -1510,7 +1528,7 @@ def test_past_predictions_are_compared_with_what_happened(oracle, monkeypatch):
 
 def test_past_predictions_without_15m_candles_use_the_same_model_as_the_window(oracle, monkeypatch):
     past = {"DHL_1h_V": past_ranges((1, 1)), None: past_ranges((1, 9))}
-    monkeypatch.setattr(oracle.nnm, "PastRanges", lambda model: past.get(model, np.empty((0, 3))))
+    monkeypatch.setattr(oracle.nnm, "PastRanges", lambda model: past.get(model, np.empty((0, 4))))
     assert [ax.get_title().split(" : ")[0] for ax in show_past(oracle, monkeypatch).axes] == ["next 1h candle, simpler model", "next 24 hours"]
 
 

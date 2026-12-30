@@ -731,7 +731,7 @@ def PredictNextDay():
 
 # ranges ( DHL ) predicted for the stored candles , each one with the candles before it only , and the ones that came
 # name : model with DHL as its output , None : the next 24 hours after each 1h candle
-# rows of [ open time , predicted , real ] , oldest first , without what a stop of the exchange cut
+# rows of [ open time , predicted , real , how far the price went from the last close , up or down ] , oldest first , without what a stop of the exchange cut
 
 def PastRanges(name):
 
@@ -743,7 +743,7 @@ def PastRanges(name):
 
     table = LoadInputTable(interval,dataTypes)
 
-    openTimes,high,low = np.array( dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime,high,low') , dtype = float ).reshape(-1,3).T
+    openTimes,high,low,close = np.array( dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime,high,low,close') , dtype = float ).reshape(-1,4).T
 
     last = np.arange( history , len(table) - ahead )     ## the last candle that each prediction knows
 
@@ -753,13 +753,17 @@ def PastRanges(name):
     X,last = X[use],last[use]
 
     if len(last) == 0:
-        return np.empty( (0,3) )
+        return np.empty( (0,4) )
 
     predicted = NextDayRange(X) if name is None else np.maximum( 100.0 , PredictSamples(name,X)[:,0] )
 
     after = last[:,None] + np.arange( 1 , ahead+1 )
 
-    return np.column_stack( [ openTimes[last+1] , predicted , high[after].max(axis=1) / low[after].min(axis=1) * 100 ] )
+    highest,lowest = high[after].max(axis=1) , low[after].min(axis=1)
+
+    moved = np.maximum( highest / close[last] , close[last] / lowest )
+
+    return np.column_stack( [ openTimes[last+1] , predicted , highest / lowest * 100 , moved * 100 ] )
 
 
 # the next 1h candle is usually already running , its closed 15m candles say part of its range
