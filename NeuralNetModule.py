@@ -393,7 +393,11 @@ def LoadNormalization(name):
     path = fileAdress + str(name) + "/normalization.npz"
 
     if not os.path.exists(path):
-        raise ValueError("model is not trained : " + str(name))
+
+        if not os.path.exists( fileAdress + str(name) + "/Input_Data.npy" ):     ## the models of the project come without it , this one can not be trained
+            raise ValueError("normalization.npz is missing : " + str(name) + ", delete the folder of the model and run python NeuralNetModule.py")
+
+        raise ValueError("model is not trained : " + str(name) + ", run python NeuralNetModule.py")
 
     try:
         with np.load(path) as f:
@@ -462,6 +466,9 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
     import keras
 
     keras.utils.set_random_seed(0)
+
+    if os.path.exists( fileAdress + str(name) + "/modelData.keras" ) and not os.path.exists( fileAdress + str(name) + "/Input_Data.npy" ):
+        LoadNormalization(name)     ## stops with the reason
 
     CreateNewModel(name,[10,10,10,10],'relu',interval,dataType_Array,regressionMod,[output],'adam','mae','0.001')     ## does nothing if the network of the interrupted one is there
     TrainModel(name,200,256,8)

@@ -52,6 +52,9 @@ Other commands:
 The models that come with the project used 1000 days of candles. Trained again with only 50, the range models did worse
 than a simple formula, so import 1000 days before training one again.
 
+If the window says that the folder of a model must be deleted, `git restore NN/DHL_1h_Q` (with the name of that model)
+brings back the one that came with the project, without training.
+
 The forward test needs the code as it was when its plan was fixed. This puts that code in a folder of its own, without
 touching this one:
 

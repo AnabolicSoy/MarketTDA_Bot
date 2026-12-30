@@ -1,5 +1,7 @@
+import glob
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import warnings
@@ -543,6 +545,25 @@ def test_model_without_its_description_must_be_deleted_first(tmp_path, left):
     (tmp_path / "NN" / "m" / left).touch()
     with pytest.raises(ValueError, match="metaData.txt is missing : m, delete the folder of the model and run"):
         nnm.ReadMetaData("m")
+
+
+def test_model_of_the_project_without_its_normalization_says_what_to_do(monkeypatch, capsys):
+    """It comes without the sample arrays, so it can not be trained again as an interrupted one."""
+    monkeypatch.setattr(nnm, "minimumDays", 1)
+    fill_processed(predictable_candles())
+    create()
+    settings = ("1h", ["P0"], 0, "DP")
+    with pytest.raises(ValueError, match="model is not trained : m, run python"):
+        nnm.LoadNormalization("m")
+    for x in glob.glob("NN/m/*.npy"):
+        os.remove(x)
+    message = "normalization.npz is missing : m, delete the folder of the model and run python NeuralNetModule.py"
+    with pytest.raises(ValueError, match=message):
+        nnm.LoadNormalization("m")
+    assert nnm.ReportModels({"m": settings}) == ["m"]
+    assert message in capsys.readouterr().out
+    shutil.rmtree("NN/m")
+    assert nnm.ReportModels({"m": settings}) == []
 
 
 @pytest.mark.parametrize("quarters", [0, 299 * 4])
