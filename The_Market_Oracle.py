@@ -350,7 +350,8 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
     hour = nnm.RunningHour() if candles == '1h' else None
 
     if running is None:
-        highest = lowest = float(dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0])
+        last = hour[2] if hour is not None else dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0]   # after a large move , the close before the running hour is far away
+        highest = lowest = float(last)
         limit = 1 + PRICE_MARGIN * max(0,DHL - 100) / 100
     else: # while its range is below the high limit , no price is further than that from the lowest and the highest ones so far ( 79% to 83% )
         highest,lowest,_,_ = hour

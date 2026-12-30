@@ -725,21 +725,23 @@ def test_prices_of_a_running_hour_follow_from_its_highest_and_lowest_ones(oracle
     assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 49671 to 50835 (80%) "]  # 50500 / 1.0167 , 50000 * 1.0167
 
 
-@pytest.mark.parametrize("high, low, expected", [
-    ("50500", "50300", "48393 to 52490 (80%)"),  # 1.2 times the range of 3.456 % from the close before the hour
-    ("50500", "48000", "48000 to 52490 (80%)"),  # already lower
-    ("53000", "50300", "48393 to 53000 (80%)"),  # already higher
+@pytest.mark.parametrize("high, low, close, expected", [
+    ("50500", "50300", "50400", "48393 to 52490 (80%)"),  # 1.2 times the range of 3.456 % from the last close
+    ("50500", "48000", "50400", "48000 to 52490 (80%)"),  # already lower
+    ("53000", "50300", "50400", "48393 to 53000 (80%)"),  # already higher
+    ("50500", "49000", "49100", "47145 to 51136 (80%)"),  # the close before the hour is already far away
 ])
-def test_prices_of_the_next_24_hours_hold_what_already_happened(oracle, monkeypatch, high, low, expected):
+def test_prices_of_the_next_24_hours_hold_what_already_happened(oracle, monkeypatch, high, low, close, expected):
     last_open = 1_767_571_200_000
     store_1h_candles(oracle, last_open)
     set_last_close(oracle, "1h", "50400")
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
-    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["50400", high, low, "50400", "1", 1, "1", last_open + HOUR]])  # the first of the running hour
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["50400", high, low, close, "1", 1, "1", last_open + HOUR]])  # the first of the running hour
     oracle.PredictCandle()
     assert prediction_texts(oracle, "1d")[2] == f" Price : {expected} "
-    assert prediction_texts(oracle, "15m")[2] == " Price : 50099 to 50702 (80%) "  # that candle is before the next one of 15m
+    if close == "50400":
+        assert prediction_texts(oracle, "15m")[2] == " Price : 50099 to 50702 (80%) "  # that candle is before the next one of 15m
 
 
 @pytest.mark.parametrize("high, expected", [
