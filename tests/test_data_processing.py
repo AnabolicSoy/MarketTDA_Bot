@@ -130,6 +130,14 @@ def test_moving_average_needs_a_full_window():
     assert dpm.MovingAverage([1, 2, 3, 4, 5], 3) == pytest.approx(expected, nan_ok=True)
 
 
+@pytest.mark.parametrize("count", [0, 1, 1999, 2000, 2001, 4100])
+def test_rows_become_an_array_as_in_a_single_call(count):
+    rows = [(str(i / 7), i, None if i % 5 == 0 else "1e3") for i in range(count)]
+    expected = np.array(rows, dtype=float)
+    assert dpm.toArray(rows).shape == expected.shape
+    np.testing.assert_array_equal(dpm.toArray(rows), expected)
+
+
 @pytest.mark.parametrize("fits, values", [
     (True, 100 + np.random.default_rng(0).random(500) * 40),   # as the ranges
     (True, np.random.default_rng(1).random(500) - 0.5 + np.tile([2, -2], 250)),   # both signs

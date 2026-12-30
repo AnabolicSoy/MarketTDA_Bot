@@ -205,7 +205,39 @@ def test_progress_is_reported_for_every_period():
     times = np.arange(4 * 96) * MIN15
     seen = []
     tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY, lambda *progress: seen.append(progress))
-    assert seen == [(1, 3), (2, 3), (3, 3)]
+    assert [progress for progress in dict.fromkeys(seen) if progress != (0, 3)] == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_progress_is_also_reported_during_a_slow_period(monkeypatch):
+    # The window answers there, and the first ones end at the same time
+    reported = threading.Event()
+
+    def slow(*clouds):
+        assert reported.wait(60), "nothing was reported before the period ended"
+        return [0.0] * 6
+
+    monkeypatch.setattr(tpm, "computeCloudDistances", slow)
+    times = np.arange(3 * 96) * MIN15
+    seen = []
+    tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY, lambda *progress: seen.append(progress) or reported.set())
+    assert seen[0] == (0, 2) and seen[-1] == (2, 2)
+
+
+def test_periods_start_after_the_last_one_is_submitted(monkeypatch):
+    # Before that they take the interpreter from the main thread, and the window does not answer
+    submitted, before = [], []
+    submit = tpm.ThreadPoolExecutor.submit
+
+    def slow_submit(pool, *args):
+        time.sleep(.05)
+        submitted.append(1)
+        return submit(pool, *args)
+
+    monkeypatch.setattr(tpm.ThreadPoolExecutor, "submit", slow_submit)
+    monkeypatch.setattr(tpm, "computeCloudDistances", lambda *clouds: before.append(len(submitted)) or [0.0] * 6)
+    times = np.arange(5 * 96) * MIN15
+    tpm.computePeriodDistances(times, indicators(len(times)), MIN15, DAY)
+    assert before == [4] * 4
 
 
 def test_stopping_at_a_period_does_not_compute_the_rest(monkeypatch):

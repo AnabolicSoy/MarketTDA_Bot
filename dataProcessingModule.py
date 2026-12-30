@@ -41,6 +41,12 @@ def toLists(*series): # the rest of the program gets lists, where a + b joins an
 
     return tuple( np.asarray(values).tolist() for values in series )
 
+def toArray(rows): # as np.array(rows,dtype = float) , in parts : with years of candles it takes a while and the window can not answer during a single call
+
+    parts = [ np.array(rows[first:first+2000],dtype = float) for first in range(0,len(rows),2000) ]
+
+    return np.concatenate(parts) if parts else np.array(rows,dtype = float)
+
 def ratioToPrevious(values): # values[x] / values[x-1]
 
     values = np.asarray(values,dtype = float)
@@ -315,7 +321,7 @@ def ZeroOrderIndicators_15m(jsonData):
 
     print("ZeroOrderIndicators --- Start")
 
-    data = np.array(jsonData,dtype = float)
+    data = toArray(jsonData)
 
     DHL,DOC,DHO,DLC = priceRatios(data)
     
@@ -340,7 +346,7 @@ def ZeroOrderIndicators_1h(jsonData):
     #DTMRMA8
 
     print("ZeroOrderIndicators --- Start")
-    data = np.array(jsonData,dtype = float)
+    data = toArray(jsonData)
 
     DHL,DOC,DHO,DLC = priceRatios(data)
     
@@ -364,7 +370,7 @@ def ZeroOrderIndicators_1d(jsonData):
 
     print("ZeroOrderIndicators --- Start")
  
-    data = np.array(jsonData,dtype = float)
+    data = toArray(jsonData)
 
     print( " row Lenght : " + str(len(data)) )
     print( " col Lenght : " + str(len(data[0])) )
@@ -429,7 +435,7 @@ def FirstOrderIndicators(rawData,DHL,DOC, DHO, DLC,DV):
     # Delta_DeltaVolume_DeltaTradeCount
 
 
-    openPrice,close,volume,tradeCount = np.array(rawData,dtype = float).T[[0,3,4,5]]
+    openPrice,close,volume,tradeCount = toArray(rawData).T[[0,3,4,5]]
 
     avgVolPerTrade = safeDivide(volume,tradeCount)
 
@@ -473,9 +479,9 @@ def nestedVertexComputation_1h_to_15m( data_1h, openTimes_1h, data_15m, openTime
     row_15m = { time : x for x,(time,_) in enumerate(zip(openTimes_15m,data_15m,strict = True)) }
 
     # every element is the column with all the hours, so each distance is computed once and not once per hour
-    main = np.array([ [ row[c] for c in (0,1,2,3,4,6) ] for row,_ in zip(data_1h,openTimes_1h,strict = True) ],dtype = float).reshape(-1,6).T
+    main = toArray([ [ row[c] for c in (0,1,2,3,4,6) ] for row,_ in zip(data_1h,openTimes_1h,strict = True) ]).reshape(-1,6).T
 
-    data_15m = np.array([ row[:6] for row in data_15m ] + [ [np.nan] * 6 ],dtype = float).T   # the last one stands for a missing candle
+    data_15m = toArray([ row[:6] for row in data_15m ] + [ [np.nan] * 6 ]).T   # the last one stands for a missing candle
 
     vertices = [ data_15m[ : , [ row_15m.get(openTime + i*QUARTER_HOUR_MS,-1) for openTime in openTimes_1h ] ] for i in range(4) ]
 
@@ -491,7 +497,7 @@ def operatorAnalysis( proc_Data , avgVolPerTrade , priceChangePerTrade , timeFra
 
     dtmrID = { '1d' : 10 , '1h' : 6 , '15m' : 5 }[timeFrameStr]   # column of DTMR in the zero order table
 
-    proc_Data = np.array(proc_Data,dtype = float)   # NULL in the database becomes NaN
+    proc_Data = toArray(proc_Data)   # NULL in the database becomes NaN
 
     print( " raw Data len = " + str( len( proc_Data ) ))
     print( " avgVolPerTrade Data len = " + str( len( avgVolPerTrade ) ))

@@ -472,7 +472,7 @@ def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None, exp
                 dataBase.execute(f"DELETE FROM {table}")
                 DeleteIndicators(time_interval, spot_true_futures_false)
 
-            dataBase.executemany(f"INSERT INTO {table} VALUES (?,?,?,?,?,?,?,?)", rows)
+            InsertRows(table, rows)
 
             count, lastOpenTime = dataBase.execute(f"SELECT COUNT(*), MAX(openTime) FROM {table}").fetchone()
 
@@ -590,17 +590,48 @@ def coinGeko_VolData():
 
 ## SQLite Command Functions ------------------------  WIP
 
+ROWS_AT_ONCE = 2000   # a table with years of candles takes seconds, the window answers between these parts
+
+
+def onRows(): # called between the parts of a table that is read or stored, the window replaces it to answer. An exception there stops the rest
+
+    pass
+
+
+def InsertRows(tableName,rows): # in the transaction of the caller
+
+    for first in range(0, len(rows), ROWS_AT_ONCE):
+
+        if first > 0:
+            onRows()
+
+        part = rows[first:first+ROWS_AT_ONCE]
+
+        dataBase.executemany(f"INSERT INTO {tableName} VALUES ({','.join('?' * len(part[0]))})", part)  # InsertRows
+
+
+def ReadRows(query):
+
+    reader = dataBase.execute(query)  # its own cursor, what runs between the parts may read too
+
+    rows = []
+
+    while part := reader.fetchmany(ROWS_AT_ONCE):
+
+        if len(rows) > 0:
+            onRows()
+
+        rows += part
+
+    return rows  # ReadRows
+
+
 def AddData2DArray_SQL(libraryName,data):
 
         print (" AddData --- start ")
-        
-        num_cols = len(data[0])
-        placeholders = ",".join( ["?"] * num_cols )
-
-        sql = f"INSERT INTO {libraryName} VALUES ({placeholders})"
 
         with dataBase:  # commits, or rolls back on error
-            cursor.executemany(sql, data)
+            InsertRows(libraryName, data)
         
         print (" AddData --- end")  # AddData2DArray_SQL
 
@@ -612,14 +643,12 @@ def GetDataArray_SQL(libraryName,cols_str): # cols_str format : " col_1 , col_2 
     query = f"SELECT {cols_str} FROM {libraryName}"
 
     try:
-        cursor.execute(query)
+        res = ReadRows(query)
     except sql.OperationalError as error:
         if not libraryName.startswith('rawData_') or 'openTime' not in cols_str or HasOpenTime(libraryName):
             raise
         interval = libraryName.split('_')[1]
         raise ValueError(f'the {interval} candles are from an older version of the program, press "Update and Predict" to download them again') from error
-
-    res = cursor.fetchall()
 
     print (" GetData --- end")
 
@@ -630,11 +659,7 @@ def GetDataArray_SQL_AllCols(libraryName):
 
     #print (" GetData --- start")
 
-    sql = f"SELECT * FROM {libraryName}"
-
-    cursor.execute(sql)
-
-    res = cursor.fetchall()
+    res = ReadRows(f"SELECT * FROM {libraryName}")
 
     print (" Get Data --- " + str(libraryName) + " --- len : " + str(len(res)) )
 

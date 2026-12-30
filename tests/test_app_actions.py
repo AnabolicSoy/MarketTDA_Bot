@@ -285,6 +285,53 @@ def test_window_answers_during_each_calculation(oracle, monkeypatch, step):
     assert len(oracle.dsh.GetDataArray_SQL_AllCols("operatorAnalysis_1h_s")) == 60
 
 
+@pytest.mark.parametrize("job", ["ProcessAllData", "PredictCandle"])
+def test_window_answers_between_the_parts_of_a_table(oracle, monkeypatch, job):
+    """Years of candles take seconds to read or to store."""
+    if job == "PredictCandle":
+        monkeypatch.setattr(oracle.nnm, "PredictNextCandle", lambda name: oracle.nnm.LoadRangeTable("15m") is None or {"DHL": 101, "DP": 100})
+    answers = []
+
+    def record(name, rows):
+        step = getattr(oracle.dsh, name)
+
+        def recorded(*args):
+            before = oracle.rootUI.updates
+            result = step(*args)
+            answers.append((name, len(rows(args, result)), oracle.rootUI.updates - before))
+            return result
+
+        monkeypatch.setattr(oracle.dsh, name, recorded)
+
+    oracle.ProcessAllData()
+    monkeypatch.setattr(oracle.dsh, "ROWS_AT_ONCE", 50)
+    record("ReadRows", lambda args, result: result)
+    record("InsertRows", lambda args, result: args[1])
+    getattr(oracle, job)()
+    large = [(name, updates) for name, rows, updates in answers if rows == 240]
+    assert {name for name, _ in large} == ({"ReadRows", "InsertRows"} if job == "ProcessAllData" else {"ReadRows"})
+    assert {updates for _, updates in large} == {4}
+
+
+def test_closing_the_window_while_a_table_is_stored_leaves_it_empty(oracle, monkeypatch):
+    before = oracle.dsh.onRows
+    monkeypatch.setattr(oracle.dsh, "ROWS_AT_ONCE", 50)
+    stored = []
+
+    def close_in_the_middle():
+        if oracle.dsh.dataBase.in_transaction:
+            stored.append(oracle.dsh.dataBase.execute("SELECT COUNT(*) FROM proc_Ord0_Data_1d_s").fetchone()[0])
+            oracle.rootUI.on_close()
+
+    monkeypatch.setattr(oracle.rootUI, "update", close_in_the_middle)
+    with pytest.raises(SystemExit):
+        oracle.ProcessAllData()
+    assert stored == [50]  # of 60
+    assert oracle.dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d_s") == []
+    assert oracle.dsh.onRows is before
+    assert button_states(oracle) == ["normal", "normal"]
+
+
 def test_window_answers_between_the_tables_that_are_cleared(oracle, monkeypatch):
     events = []
     clear = oracle.dsh.DeleteLibrary_SQL

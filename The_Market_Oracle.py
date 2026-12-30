@@ -64,10 +64,14 @@ def BusyWindow(): # the window during a long job
     rootUI.protocol("WM_DELETE_WINDOW", lambda: closeRequested.append(True))
     uih.setButtonState(rootUI,"disabled")
 
+    previousOnRows = dsh.onRows
+    dsh.onRows = KeepAlive  # reading or storing a whole table can take seconds
+
     try:
         yield KeepAlive
         KeepAlive()  # the clicks of the last step, while the buttons are still disabled
     finally:
+        dsh.onRows = previousOnRows
         rootUI.protocol("WM_DELETE_WINDOW", rootUI.destroy)
         uih.setButtonState(rootUI,"normal")
         UpdateUI() # Busy Window
@@ -223,9 +227,14 @@ def OpenTimes(interval):
     return [ row[0] for row in dsh.GetDataArray_SQL(f"rawData_{interval}_s","openTime") ]
 
 
+def HasCandles(interval):
+
+    return dsh.GetDataArray_SQL(f"rawData_{interval}_s","MAX(openTime)")[0][0] is not None  # without reading all of them
+
+
 def RequireCandles(intervals): # at least one of them has candles
 
-    if not any(len(OpenTimes(interval)) > 0 for interval in intervals):
+    if not any(HasCandles(interval) for interval in intervals):
         raise ValueError(f"there are no {' or '.join(intervals)} candles, import data first")
 
 
@@ -410,7 +419,7 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
     RequireCandles(['1h','15m']) # the ones that RANGE_MODELS uses
 
-    intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if len(OpenTimes(candles)) > 0 ] # "Add Raw Data" can import a single interval
+    intervals = [ x for x,(candles,_) in RANGE_MODELS.items() if HasCandles(candles) ] # "Add Raw Data" can import a single interval
 
     predictions = {}
     errors = []

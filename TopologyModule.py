@@ -1,7 +1,8 @@
 
 
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import Lock
 
 os.environ.setdefault("POT_BACKEND_DISABLE_TENSORFLOW","1")   # POT computes the Wasserstein distance with numpy, but it also loads TensorFlow if it can, which takes seconds
 
@@ -100,7 +101,7 @@ def computeCloudDistances(previous,current):
 # indicators : one row per candle, each candle is one point of the cloud
 # returns rows of [periodStart,periodEnd, B_H0,W1_H0,W2_H0, B_H1,W1_H1,W2_H1]
 # a period with missing candles or invalid values has no diagram, so the rows that need it are left out
-# onPeriod   : called with ( rows done , total ) after each one , an exception there stops the rest
+# onPeriod   : called with ( rows done , total ) after each one and often while it waits for the next , an exception there stops the rest
 # known      : rows from before , by periodStart , that are not computed again. The candles of a past period never change
 #              after a change in this module or in the indicators , run "Clear and Process Raw Data" once
 
@@ -118,9 +119,17 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = Non
 
     starts = [ start for start in clouds if start - periodMs in clouds ]
 
-    with ThreadPoolExecutor(THREADS) as pool:
+    submitting = Lock()
 
-        distances = { start : pool.submit( computeCloudDistances , clouds[start - periodMs] , clouds[start] ) for start in starts if start not in known }
+    def waitForTheLast():
+
+        with submitting:
+            pass
+
+    with ThreadPoolExecutor(THREADS,initializer = waitForTheLast) as pool:
+
+        with submitting:   # the threads start after it : with years of candles , sharing the interpreter with them made this take seconds
+            distances = { start : pool.submit( computeCloudDistances , clouds[start - periodMs] , clouds[start] ) for start in starts if start not in known }
 
         output = []
 
@@ -130,6 +139,9 @@ def computePeriodDistances(openTimes,indicators,candleMs,periodMs,onPeriod = Non
                 if start in known:
                     output.append( known[start] )
                     continue
+
+                while onPeriod is not None and not wait( [distances[start]] , timeout = 0.05 ).done:
+                    onPeriod( len(output) , len(starts) )
 
                 output.append( [ start , start + periodMs ] + distances[start].result() )
 

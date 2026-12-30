@@ -612,6 +612,61 @@ def test_database_that_can_only_be_read_is_explained(tmp_path):
         pass
 
 
+def candles(count, first=0):
+    return [("1", "2", "3", str(i), "5", 6, "7", i) for i in range(first, first + count)]
+
+
+@pytest.mark.parametrize("count, pauses", [(0, 0), (1, 0), (10, 0), (11, 1), (25, 2), (30, 2)])
+def test_tables_are_stored_and_read_in_parts(monkeypatch, count, pauses):
+    calls = []
+    monkeypatch.setattr(dsh, "ROWS_AT_ONCE", 10)
+    monkeypatch.setattr(dsh, "onRows", lambda: calls.append(1))
+    dsh.DeleteLibrary_SQL("rawData_1d_s")
+    dsh.AddData2DArray_SQL("rawData_1d_s", candles(count))
+    assert len(calls) == pauses
+    assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == candles(count)
+    assert len(calls) == 2 * pauses
+    assert dsh.GetDataArray_SQL("rawData_1d_s", "openTime,close") == [(i, str(i)) for i in range(count)]
+    assert len(calls) == 3 * pauses
+
+
+def test_table_is_whole_when_another_one_is_read_between_its_parts(monkeypatch):
+    """The window answers there. With only one cursor the rest of the table would be missing, without any error."""
+    dsh.DeleteLibrary_SQL("rawData_1d_s")
+    dsh.AddData2DArray_SQL("rawData_1d_s", candles(25))
+    monkeypatch.setattr(dsh, "ROWS_AT_ONCE", 10)
+    monkeypatch.setattr(dsh, "onRows", lambda: dsh.cursor.execute("SELECT 1").fetchall())
+    assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == candles(25)
+    assert dsh.GetDataArray_SQL("rawData_1d_s", "openTime") == [(i,) for i in range(25)]
+
+
+@pytest.mark.parametrize("store", [
+    lambda: dsh.AddData2DArray_SQL("rawData_1d_s", candles(25, 100)),
+    lambda: dsh.StoreRawData({"1d": candles(25, 100)}, True, False),
+    lambda: dsh.StoreRawData({"1d": candles(25, 100)}, True, True),
+])
+def test_stopping_in_the_middle_of_a_table_changes_nothing(monkeypatch, store):
+    """The window can be closed there."""
+    dsh.DeleteLibrary_SQL("rawData_1d_s")
+    dsh.AddData2DArray_SQL("rawData_1d_s", candles(5))
+    summary = dsh.GetRawDataSummary("1d", True)
+    monkeypatch.setattr(dsh, "ROWS_AT_ONCE", 10)
+    stored = []
+
+    def stop():
+        stored.append(dsh.dataBase.execute("SELECT COUNT(*) FROM rawData_1d_s WHERE openTime >= 100").fetchone())
+        raise SystemExit
+
+    monkeypatch.setattr(dsh, "onRows", stop)
+    with pytest.raises(SystemExit):
+        store()
+    monkeypatch.undo()
+    assert stored == [(10,)]  # it was in the middle
+    assert not dsh.dataBase.in_transaction
+    assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == candles(5)
+    assert dsh.GetRawDataSummary("1d", True) == summary
+
+
 def test_program_that_fails_leaves_the_others_work():
     with pytest.raises(SystemExit):
         with dsh.OnlyThisProgram():
