@@ -255,6 +255,19 @@ def BuildSamples(modelTimeInterval,dataType_Array,regressionMod,outputIndex_Arra
     return np.array( [ BuildInputRow(table,x,regressionMod) for x in sampleIndex ] ),targets[sampleIndex+1],targets[sampleIndex],clusterSpaces,sampleIndex
 
 
+# the window works without keras , start.bat does not install it
+
+def ImportKeras():
+
+    try:
+        import keras
+
+    except ModuleNotFoundError as error:     ## keras , or tensorflow when only that one is missing
+        raise ValueError(f"{error.name} is not installed, install the packages of requirements.txt first, the README says how") from error
+
+    return keras
+
+
 # save writes the whole file at the path it receives
 # the file only gets its name when it is complete , closing the program in the middle never leaves half of it there
 
@@ -271,7 +284,7 @@ def SaveWhole(path,save):
 
 def CreateNewModel(name,neuronStructure_Array,actFunc,modelTimeInerval,dataType_Array,regressionMod,outputIndex_Array,optimizer_,loss_,learningRate):
 
-    import keras
+    keras = ImportKeras()
 
     ##----------------------------------------------- Set Domain ------------------------------------------##
     
@@ -434,7 +447,7 @@ def LoadNormalization(name):
 
 def TrainModel(name,maxCycles,batchSize,patience):
 
-    import keras
+    keras = ImportKeras()
 
     modelPath = fileAdress + str(name) + "/modelData.keras"
 
@@ -478,7 +491,7 @@ def TrainMissingModel(name,interval,dataType_Array,regressionMod,output):
     if len( dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime') ) * dsh.INTERVAL_MS[interval] < minimumDays * dsh.INTERVAL_MS['1d']:
         raise ValueError(f"not enough candles to train, import at least {minimumDays} days")
 
-    import keras
+    keras = ImportKeras()
 
     keras.utils.set_random_seed(0)
 
@@ -547,7 +560,7 @@ def RunNetwork(name,X):
     layers = ReadLayers(modelPath)
 
     if layers is None:
-        import keras
+        keras = ImportKeras()
         return keras.models.load_model( modelPath , compile = False ).predict( X , verbose = 0 )
 
     for kernel,bias,actFunc in layers:

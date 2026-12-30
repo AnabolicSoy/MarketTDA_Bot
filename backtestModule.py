@@ -225,7 +225,11 @@ class SeedNetworks:
     """
 
     def __init__(self, inputSize, settings):
-        import keras
+        try:
+            import keras
+        except ModuleNotFoundError as error:  # keras, or tensorflow when only that one is missing
+            raise CannotRun(f"{error.name} is not installed, install the packages of requirements.txt first, "
+                            "the README says how") from error
         import tensorflow as tf
 
         def dense(size, activation=None):

@@ -590,6 +590,16 @@ def test_samples_in_use_by_another_program_are_not_damaged(monkeypatch):
         nnm.LoadSamples("m")
 
 
+def test_training_without_keras_says_what_to_install(monkeypatch, capsys):
+    """The window does not need it, so it may not be there."""
+    monkeypatch.setattr(nnm, "minimumDays", 1)
+    fill_processed(predictable_candles())
+    monkeypatch.setitem(sys.modules, "keras", None)  # the import fails as if it was not installed
+    assert nnm.ReportModels({"m": ("1h", ["P0"], 0, "DP")}) == ["m"]
+    assert "m : keras is not installed, install the packages of requirements.txt first" in capsys.readouterr().out
+    assert not os.path.exists("NN/m")
+
+
 def test_samples_that_do_not_fit_in_memory_are_not_damaged(monkeypatch):
     def fail(path):
         raise MemoryError

@@ -194,11 +194,11 @@ def main():
         now = dsh.GetBinancePatiently("/time", None, True, lambda: None)["serverTime"]
         lastOpenTime = min(now, END) - HOUR_MS  # closed candles only, and none after the period
         rowsByPair = downloadCandidates(lastOpenTime)
+        networks = newNetworks(rowsByPair[CANDIDATES[0]])
     except dsh.req.RequestException as error:
         raise SystemExit(f"The candles could not be downloaded: {error}")
     except bt.CannotRun as error:
         raise SystemExit(str(error))
-    networks = newNetworks(rowsByPair[CANDIDATES[0]])
     results = {}
     for symbol, rows in rowsByPair.items():
         print(f"{symbol}: training and trading")

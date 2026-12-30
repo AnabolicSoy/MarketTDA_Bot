@@ -574,6 +574,12 @@ def test_chart_shows_every_seed_and_highlights_the_one_in_the_middle(monkeypatch
     bt.plt.close(figures[0])
 
 
+def test_networks_without_keras_say_what_to_install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "keras", None)  # the import fails as if it was not installed
+    with pytest.raises(bt.CannotRun, match="keras is not installed, install the packages of requirements.txt first"):
+        bt.SeedNetworks(3, bt.Settings())
+
+
 def test_chart_that_can_not_be_written_is_explained(tmp_path):
     """The results are already on the screen, only the chart is missing."""
     path = tmp_path / "x.png"
