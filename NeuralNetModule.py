@@ -51,6 +51,8 @@ inputTables = {
     'O'  : 'operatorAnalysis_{}_s',
 }
 
+rowTables = { **inputTables , 'V' : 'proc_Ord0_Data_{}_s' , 'N' : 'nestedVertexComputation_1h_15min_s' }     ## processed table with one row per candle that each data type uses
+
 rawColumns = 'open,high,low,close,volume,tradeCount,takerVolume'   ## by name, the table may also hold the candle time
 
 outputColumns = ['DHL','DOC','DHO','DLC','DV','DTMR','DP','DTC']
@@ -69,11 +71,11 @@ topologyColumns = {
 # distances of the newest day and week already closed when each candle closes, which is when the next one is predicted
 # columns : day H0 , day H1 , week H0 , week H1 , NaN if that period has no distance
 
-def LoadTopologyTable(modelTimeInterval,dataType):
+def LoadTopologyTable(modelTimeInterval,dataType,last=None):
 
     column = topologyColumns[dataType]
 
-    closeTimes = [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ]
+    closeTimes = [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime',last) ]
 
     table = []
 
@@ -93,9 +95,9 @@ rangeWindows = [1,3,6,24,168]     ## candles averaged by the V data type , on 1h
 
 # mean range ( DHL ) of the last candles, the current one included , one column per window , NaN until there are enough candles
 
-def LoadRangeTable(modelTimeInterval):
+def LoadRangeTable(modelTimeInterval,last=None):
 
-    DHL = [ np.nan if x[0] is None else x[0] for x in dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL') ]
+    DHL = [ np.nan if x[0] is None else x[0] for x in dsh.GetDataArray_SQL('proc_Ord0_Data_'+modelTimeInterval+'_s','DHL',last) ]
 
     return np.array( [ dpm.MovingAverage(DHL,window) for window in rangeWindows ] ).T
 
@@ -103,15 +105,18 @@ def LoadRangeTable(modelTimeInterval):
 # the same means for the average range of the 15m candles inside each hour , paired by time
 # four candles , or the ones left by an exchange stop , NaN without any or if the 15m candles end before the hour does
 
-def LoadQuarterRangeTable():
+def LoadQuarterRangeTable(last=None):
 
-    DHL = { openTime : float(high) / float(low) * 100 for openTime,high,low in dsh.GetDataArray_SQL('rawData_15m_s','openTime,high,low') }
+    hours = [ x[0] for x in dsh.GetDataArray_SQL('rawData_1h_s','openTime',last) ]
+
+    DHL = { openTime : float(high) / float(low) * 100 for openTime,high,low in dsh.GetDataArray_SQL(
+            f'rawData_15m_s WHERE openTime >= {min( hours , default = 0 )}' , 'openTime,high,low' ) }
 
     end = max( DHL , default = 0 ) + dsh.INTERVAL_MS['15m']
 
     hourRange = []
 
-    for (openTime,) in dsh.GetDataArray_SQL('rawData_1h_s','openTime'):
+    for openTime in hours:
 
         nextHour = openTime + dsh.INTERVAL_MS['1h']
 
@@ -124,9 +129,9 @@ def LoadQuarterRangeTable():
 
 # hour ( 24 columns ) and weekday ( 7 columns , monday first ) of the candle that is predicted , UTC , 1 in its columns and 0 in the others
 
-def LoadTimeTable(modelTimeInterval):
+def LoadTimeTable(modelTimeInterval,last=None):
 
-    nextOpen = np.array( [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime') ] , dtype = np.int64 )   ## also without candles
+    nextOpen = np.array( [ x[0] + dsh.INTERVAL_MS[modelTimeInterval] for x in dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime',last) ] , dtype = np.int64 )   ## also without candles
 
     hours = nextOpen // dsh.INTERVAL_MS['1h']
 
@@ -135,8 +140,9 @@ def LoadTimeTable(modelTimeInterval):
 
 # one row per candle, oldest first, with the columns of every selected table side by side
 # clusterSpaces : fitted clusters, only needed for the C data type
+# last : number of rows , the last ones , None for all , as the C data type needs. The means of the first ones are NaN
 
-def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
+def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None,last=None):
 
     dataSet = []
 
@@ -147,19 +153,19 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
             continue
 
         if x in topologyColumns:
-            dataSet.append( LoadTopologyTable(modelTimeInterval,x) )
+            dataSet.append( LoadTopologyTable(modelTimeInterval,x,last) )
             continue
 
         if x == 'V':
-            dataSet.append( LoadRangeTable(modelTimeInterval) )
+            dataSet.append( LoadRangeTable(modelTimeInterval,last) )
             continue
 
         if x == 'Q' and modelTimeInterval == '1h':
-            dataSet.append( LoadQuarterRangeTable() )
+            dataSet.append( LoadQuarterRangeTable(last) )
             continue
 
         if x == 'T':
-            dataSet.append( LoadTimeTable(modelTimeInterval) )
+            dataSet.append( LoadTimeTable(modelTimeInterval,last) )
             continue
 
         if x == 'N' and modelTimeInterval == '1h':
@@ -169,9 +175,13 @@ def LoadInputTable(modelTimeInterval,dataType_Array,clusterSpaces=None):
         else:
             raise ValueError("data type not available for " + str(modelTimeInterval) + " : " + str(x))
 
-        dataSet.append( np.array( dsh.GetDataArray_SQL( tableName , rawColumns if x == 'R' else '*' ) , dtype = float ) )   ## NULL becomes NaN
+        dataSet.append( np.array( dsh.GetDataArray_SQL( tableName , rawColumns if x == 'R' else '*' , last ) , dtype = float ) )   ## NULL becomes NaN
 
-    if len( set( len(x) for x in dataSet ) ) != 1:
+    tables = [ 'rawData_{}_s' ] + [ rowTables[x] for x in dataType_Array if x in rowTables ]
+
+    counts = set( len(x) for x in dataSet ) if last is None else set( dsh.CountRows_SQL( x.format(modelTimeInterval) ) for x in tables )     ## the last rows of a table without the newest candles are of other candles
+
+    if len(counts) != 1:
         raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
 
     return np.hstack(dataSet)
@@ -600,19 +610,20 @@ def PredictNextCandle(name):
 
     clusterSpaces = cam.LoadClusterSpaces( fileAdress + str(name) + "/clusters.npz" ) if 'C' in metaData['dataType_Array'] else None
 
-    candleCount = dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'COUNT(*)' )[0][0]
+    candleCount = dsh.CountRows_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' )
 
     if candleCount <= metaData['regressionMod']:
         raise ValueError("not enough candles, import more days")
 
-    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces )
+    last = candleCount if 'C' in metaData['dataType_Array'] else max(rangeWindows) + metaData['regressionMod']     ## for the longest mean , with years of candles the whole table takes a second
 
-    if len(table) != candleCount:     ## otherwise an old candle would be taken as the latest one
-        raise ValueError('processed data does not match the candles, run "Clear and Process Raw Data"')
+    table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces , last = last )
 
     inputRow = BuildInputRow( table , len(table)-1 , metaData['regressionMod'] )
 
     if not np.isfinite(inputRow).all():
+
+        table = LoadInputTable( metaData['modelTimeInerval'] , metaData['dataType_Array'] , clusterSpaces )
 
         if 'Q' in metaData['dataType_Array'] and np.isfinite( LoadRangeTable(metaData['modelTimeInerval'])[-1] ).all():     ## the 1h candles are enough
             raise ValueError(f"some of the last {max(rangeWindows)} hours have no 15m candles, import them too")
@@ -720,7 +731,7 @@ def NextDayRange(table):
 
 def PredictNextDay():
 
-    table = LoadInputTable('1h',formulaDataTypes)
+    table = LoadInputTable('1h',formulaDataTypes,last = max(rangeWindows))
 
     if len(table) < max(rangeWindows):
         return None

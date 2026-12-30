@@ -15,6 +15,7 @@ import NeuralNetModule as nnm
 
 from contextlib import contextmanager
 from datetime import datetime,timezone
+from functools import partial
 from importlib import import_module
 from threading import Thread
 
@@ -181,18 +182,13 @@ def ImportAllData():
 ZERO_ORDER_INDICATORS = { '1d' : dpm.ZeroOrderIndicators_1d , '1h' : dpm.ZeroOrderIndicators_1h , '15m' : dpm.ZeroOrderIndicators_15m }
 
 
-def StoreColumns(tableName,columns): # one list per column of the table
-
-    rows = list(zip(*columns))
-
-    if len(rows) > 0:
-        dsh.AddData2DArray_SQL(tableName,rows)
+PROCESSED_TABLES = ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis")   # of each interval , one row per candle
 
 
 def ClearProcessedData(KeepAlive): # before any step, so a failure leaves empty tables and not old results
 
     for interval in INTERVALS:
-        for table in ("proc_Ord0_Data","proc_Ord1_Data","secondOrderDelta","operatorAnalysis"):
+        for table in PROCESSED_TABLES:
             dsh.DeleteLibrary_SQL(f"{table}_{interval}_s")
             KeepAlive()
 
@@ -205,41 +201,45 @@ def ClearProcessedData(KeepAlive): # before any step, so a failure leaves empty 
         KeepAlive()
 
 
-def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, clear them first
-
-    print(f"ProcessInterval --- {interval}")
-
-    rawData = dsh.GetDataArray_SQL_AllCols(f"rawData_{interval}_s")
-
-    if len(rawData) == 0: # "Add Raw Data" can import a single interval
-        print(" No Data ")
-        return
+def IndicatorRows(interval,KeepAlive,last = None): # of each table in PROCESSED_TABLES , last : number of candles , None for all
 
     def Compute(function,*args): # with years of candles each one takes seconds
 
         return InBackground(function,KeepAlive)(*args)
 
+    rawData = dsh.GetDataArray_SQL(f"rawData_{interval}_s","*",last)
+
     zeroOrder = Compute(ZERO_ORDER_INDICATORS[interval],rawData)
-    StoreColumns(f"proc_Ord0_Data_{interval}_s",zeroOrder)
+    zeroRows = list(zip(*zeroOrder))
 
     KeepAlive()
 
     firstOrder = Compute(dpm.FirstOrderIndicators,rawData,*zeroOrder[:5])   # DHL,DOC,DHO,DLC,DV
-    StoreColumns(f"proc_Ord1_Data_{interval}_s",firstOrder)
-
-    StoreColumns(f"secondOrderDelta_{interval}_s",Compute(dpm.secondOrderDelta,rawData))
+    secondOrder = Compute(dpm.secondOrderDelta,rawData)
 
     KeepAlive()
 
-    avgVolPerTrade,priceChangePerTrade = firstOrder[:2]
-    procData = dsh.GetDataArray_SQL_AllCols(f"proc_Ord0_Data_{interval}_s")
-    stateArrays = Compute(dpm.operatorAnalysis,procData,avgVolPerTrade,priceChangePerTrade,interval)
-    StoreColumns(f"operatorAnalysis_{interval}_s",[ [ state[0][0] for state in states ] for states in stateArrays ])
+    stateArrays = Compute(dpm.operatorAnalysis,zeroRows,*firstOrder[:2],interval)   # avgVolPerTrade,priceChangePerTrade
+    operators = [ [ state[0][0] for state in states ] for states in stateArrays ]
+
+    return [ zeroRows , list(zip(*firstOrder)) , list(zip(*secondOrder)) , list(zip(*operators)) ]
 
 
-def OpenTimes(interval):
+def ProcessInterval(interval,KeepAlive = lambda: None): # adds to the tables, clear them first
 
-    return [ row[0] for row in dsh.GetDataArray_SQL(f"rawData_{interval}_s","openTime") ]
+    print(f"ProcessInterval --- {interval}")
+
+    if not HasCandles(interval): # "Add Raw Data" can import a single interval
+        print(" No Data ")
+        return
+
+    for table,rows in zip(PROCESSED_TABLES,IndicatorRows(interval,KeepAlive)):
+        dsh.AddData2DArray_SQL(f"{table}_{interval}_s",rows)
+
+
+def OpenTimes(interval,since = 0,last = None):
+
+    return [ row[0] for row in dsh.GetDataArray_SQL(f"rawData_{interval}_s WHERE openTime >= {since}","openTime",last) ]
 
 
 def HasCandles(interval):
@@ -253,11 +253,64 @@ def RequireCandles(intervals): # at least one of them has candles
         raise ValueError(f"there are no {' or '.join(intervals)} candles, import data first")
 
 
+def NestedVertexRows(KeepAlive,last = None): # last : number of 1h candles , None for all
+
+    openTimes_1h = OpenTimes('1h',last = last)
+    openTimes_15m = OpenTimes('15m',since = min(openTimes_1h,default = 0))
+
+    return list(zip(*InBackground(dpm.nestedVertexComputation_1h_to_15m,KeepAlive)(
+        dsh.GetDataArray_SQL("proc_Ord0_Data_1h_s","*",len(openTimes_1h)) , openTimes_1h ,
+        dsh.GetDataArray_SQL("proc_Ord0_Data_15m_s","*",len(openTimes_15m)) , openTimes_15m )))
+
+
 def ProcessNestedVertex(KeepAlive):
 
-    StoreColumns("nestedVertexComputation_1h_15min_s",InBackground(dpm.nestedVertexComputation_1h_to_15m,KeepAlive)(
-        dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1h_s") , OpenTimes('1h') ,
-        dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_15m_s") , OpenTimes('15m') ))
+    dsh.AddData2DArray_SQL("nestedVertexComputation_1h_15min_s",NestedVertexRows(KeepAlive))
+
+
+HISTORY = 200   # candles that the longest average needs
+CHECKED = 100   # stored rows that are calculated again with the new ones , to see if they are of the same candles and the program did not change
+
+
+def AddNewRows(KeepAlive): # of the candles that are not in the tables yet. False , and nothing changes , if the last stored rows are not the ones of the candles before them
+
+    def Add(interval,tables,Rows): # Rows : of each table , for that number of candles
+
+        candles,stored,*others = [ dsh.CountRows_SQL(table) for table in [ f"rawData_{interval}_s" ] + tables ]
+
+        if any( count != stored for count in others ) or stored > candles or stored == 0 < candles:
+            return False
+
+        if candles == 0:
+            return True
+
+        new,known = candles - stored , min(stored,CHECKED)
+
+        for table,rows in zip(tables,Rows(HISTORY + known + new)):
+
+            first = len(rows) - new
+
+            before,again = [ np.array(x,dtype = float) for x in ( dsh.GetDataArray_SQL(table,"*",known) , rows[first-known:first] ) ]   # NULL becomes NaN
+
+            if not np.array_equal(before,again,equal_nan = True):
+                return False
+
+            dsh.InsertRows(table,rows[first:])
+
+        return True
+
+    steps = [ ( x , [ f"{table}_{x}_s" for table in PROCESSED_TABLES ] , partial(IndicatorRows,x,KeepAlive) ) for x in INTERVALS ]
+
+    steps.append( ( '1h' , ["nestedVertexComputation_1h_15min_s"] , lambda last: [ NestedVertexRows(KeepAlive,last) ] ) )
+
+    with dsh.dataBase: # all the tables or none
+
+        if all( Add(*step) for step in steps ):
+            return True
+
+        dsh.dataBase.rollback()
+
+    return False
 
 
 def StoredTopology(): # rows of each period , by the start of the day or week
@@ -265,27 +318,29 @@ def StoredTopology(): # rows of each period , by the start of the day or week
     return { period : { row[0] : row for row in dsh.GetDataArray_SQL_AllCols(f"persistenceDistance_{period}") } for period in tpm.PERIODS }
 
 
-def ProcessTopology(ShowProgress,known): # known : StoredTopology , these rows are not computed again
+def ProcessTopology(ShowProgress,known,onlyNew): # known : StoredTopology , these rows are not computed again. onlyNew : they are still in the tables
 
     InBackground(tpm.LoadPackages,lambda: ShowProgress('1d',"topology"))()
 
     for period,(interval,candleMs,periodMs) in tpm.PERIODS.items():
 
+        rows = known.get(period,{})
+
+        # the last known period is compared with the next one
+        openTimes = OpenTimes(interval,since = max(rows,default = 0) if onlyNew else 0)
+
         # the indicators that both intervals have
-        indicators = dsh.GetDataArray_SQL(f"proc_Ord0_Data_{interval}_s","DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC")
+        indicators = dsh.GetDataArray_SQL(f"proc_Ord0_Data_{interval}_s","DHL,DOC,DHO,DLC,DV,DTMR,DP,DTC",len(openTimes))
 
-        rows = tpm.computePeriodDistances(OpenTimes(interval),indicators,candleMs,periodMs,
-                                          lambda done,total: ShowProgress(interval,f"topology {done} of {total}"),known.get(period,{}))
+        newRows = tpm.computePeriodDistances(openTimes,indicators,candleMs,periodMs,
+                                             lambda done,total: ShowProgress(interval,f"topology {done} of {total}"),rows)
 
-        dsh.DeleteLibrary_SQL(f"persistenceDistance_{period}")
+        dsh.AddData2DArray_SQL(f"persistenceDistance_{period}",newRows)
 
-        if len(rows) > 0:
-            dsh.AddData2DArray_SQL(f"persistenceDistance_{period}",rows)
-
-        dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),len(rows))
+        dsh.SetPersistenceMeta_SQL(period,datetime.now().strftime("%d-%m-%Y"),len(newRows) + ( len(rows) if onlyNew else 0 ))
 
 
-def ProcessAllData(keepTopology = False): # keepTopology : only compute the distances of the days and weeks that have none
+def ProcessAllData(onlyNew = False): # onlyNew : adds the new candles to what is stored , if that is right
 
     print("ProcessAllData --- Start")
 
@@ -297,23 +352,27 @@ def ProcessAllData(keepTopology = False): # keepTopology : only compute the dist
 
             KeepAlive()
 
-        known = StoredTopology() if keepTopology else {}
+        known = StoredTopology() if onlyNew else {}
 
-        ClearProcessedData(KeepAlive)
+        added = onlyNew and AddNewRows(KeepAlive)
 
-        RequireCandles(INTERVALS)
+        if not added:
 
-        for interval in INTERVALS:
-            ShowProgress(interval,"indicators")
-            ProcessInterval(interval,KeepAlive)
+            ClearProcessedData(KeepAlive)
+
+            RequireCandles(INTERVALS)
+
+            for interval in INTERVALS:
+                ShowProgress(interval,"indicators")
+                ProcessInterval(interval,KeepAlive)
+
+            KeepAlive()
+
+            ProcessNestedVertex(KeepAlive)
 
         KeepAlive()
 
-        ProcessNestedVertex(KeepAlive)
-
-        KeepAlive()
-
-        ProcessTopology(ShowProgress,known)
+        ProcessTopology(ShowProgress,known,added)
 
     print("ProcessAllData --- End") # Process All Data
 
@@ -601,7 +660,7 @@ def UpdateAndPredict(onlyNew = False): # the last closed candles of every interv
 
         RunImport(dsh.UpdateRawData, INTERVALS, days)
 
-        ProcessAllData(keepTopology = True)
+        ProcessAllData(onlyNew = True)
 
         PredictCandle()
 

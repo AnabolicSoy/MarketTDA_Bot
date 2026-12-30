@@ -674,23 +674,32 @@ def AddData2DArray_SQL(libraryName,data):
         print (" AddData --- end")  # AddData2DArray_SQL
 
 
-def GetDataArray_SQL(libraryName,cols_str): # cols_str format : " col_1 , col_2 , col_3 "
+def GetDataArray_SQL(libraryName,cols_str,last=None): # cols_str format : " col_1 , col_2 , col_3 " , last : number of rows, the last ones, None for all
 
     print (" GetData --- start")
 
     query = f"SELECT {cols_str} FROM {libraryName}"
 
+    if last is not None:
+        query += f" ORDER BY rowid DESC LIMIT {last}"
+
     try:
         res = ReadRows(query)
     except sql.OperationalError as error:
-        if not libraryName.startswith('rawData_') or 'openTime' not in cols_str or HasOpenTime(libraryName):
+        table = libraryName.split()[0]  # without a condition
+        if not table.startswith('rawData_') or 'openTime' not in query or HasOpenTime(table):
             raise
-        interval = libraryName.split('_')[1]
+        interval = table.split('_')[1]
         raise ValueError(f'the {interval} candles are from an older version of the program, press "Update and Predict" to download them again') from error
 
     print (" GetData --- end")
 
-    return res  # GetDataArray_SQL
+    return res if last is None else res[::-1]  # GetDataArray_SQL
+
+
+def CountRows_SQL(libraryName):
+
+    return GetDataArray_SQL(libraryName,"COUNT(*)")[0][0]
 
 
 def GetDataArray_SQL_AllCols(libraryName): 
