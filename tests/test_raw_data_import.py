@@ -295,6 +295,17 @@ def test_failed_write_keeps_old_table_without_open_time(binance):
     assert dsh.GetDataArray_SQL_AllCols("rawData_1d_s") == [(1, 1, 1, 1, 1, 1, 1)]
 
 
+def test_candles_without_open_time_say_what_to_do(binance):
+    # The database of an older version: "no such column: openTime" does not help whoever is at the window
+    dsh.cursor.execute("DROP TABLE rawData_1h_s")
+    dsh.cursor.execute(f"CREATE TABLE rawData_1h_s({OLD_COLUMNS})")
+    dsh.dataBase.commit()
+    with pytest.raises(ValueError, match='1h candles are from an older version.*"Update and Predict"'):
+        dsh.GetDataArray_SQL("rawData_1h_s", "openTime,high,low")
+    with pytest.raises(sqlite3.OperationalError, match="no such column: wrong"):  # any other error stays as it is
+        dsh.GetDataArray_SQL("rawData_1d_s", "wrong")
+
+
 def test_last_candle_is_stored_with_all_its_trades(binance, monkeypatch):
     # Binance can add trades to a candle for a moment after its end, and a stored candle is never asked for again
     monkeypatch.setattr("time.sleep", lambda seconds: setattr(binance, "now", binance.now + round(seconds * 1000)))

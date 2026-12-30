@@ -588,9 +588,15 @@ def GetDataArray_SQL(libraryName,cols_str): # cols_str format : " col_1 , col_2 
 
     print (" GetData --- start")
 
-    sql = f"SELECT {cols_str} FROM {libraryName}"
+    query = f"SELECT {cols_str} FROM {libraryName}"
 
-    cursor.execute(sql)
+    try:
+        cursor.execute(query)
+    except sql.OperationalError as error:
+        if not libraryName.startswith('rawData_') or 'openTime' not in cols_str or HasOpenTime(libraryName):
+            raise
+        interval = libraryName.split('_')[1]
+        raise ValueError(f'the {interval} candles are from an older version of the program, press "Update and Predict" to download them again') from error
 
     res = cursor.fetchall()
 
