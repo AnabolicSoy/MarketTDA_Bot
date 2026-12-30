@@ -755,7 +755,12 @@ def keep_updated(oracle, monkeypatch):
 
     def run(time_, update):
         calls = []
-        monkeypatch.setattr(oracle, "UpdateAndPredict", lambda onlyNew: calls.append(seconds[0]) or update(START + seconds[0]))
+
+        def started(onlyNew=False):
+            calls.append(seconds[0] if onlyNew else "nobody asked for older candles")
+            update(START + seconds[0])
+
+        monkeypatch.setattr(oracle, "UpdateAndPredict", started)
         for _ in range(0, time_, 5):
             oracle.KeepCandlesCurrent()
             seconds[0] += 5
