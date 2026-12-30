@@ -447,6 +447,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert root.title() == "Market Oracle"
     size = [int(x) for x in re.match(r"(\d+)x(\d+)", root.geometry()).groups()]
     assert size == pytest.approx([1440, 720], abs=2)  # a small screen scales it
+    assert root.geometry().endswith("+0+0")  # where all of it fits
     assert [bool(x) for x in root.tk.splitlist(root.tk.call("wm", "resizable", root))] == [False, False]
     for parent, width, height in [(root, *size)] + [(frame, 272, 120) for frame in root.winfo_children()
                                                     if type(frame) is oracle.uih.ctk.CTkFrame]:

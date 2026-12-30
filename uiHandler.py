@@ -44,7 +44,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
         ctk.set_widget_scaling(scale)
 
     root.title("Market Oracle")
-    root.geometry("1440x720") 
+    root.geometry("1440x720+0+0")   # Windows opens each window further from the corner , the last column would be outside a small screen
 
 
     btn_Debug_1 = ctk.CTkButton(root,text = " Debug 1 ", command = _debugFunc1,width = 170, height = 32)
