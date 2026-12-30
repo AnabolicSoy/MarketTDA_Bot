@@ -21,6 +21,7 @@ Run every command from the project folder.
 
 On Windows a double click on `start.bat` does both. The first time it takes some minutes, it puts the packages of the window in `.venv`.
 With the Python install manager of python.org, it also installs one of these versions of Python when there is none.
+If the project came in a ZIP, Windows warns about `start.bat`, as about any program from the internet. To avoid it, choose "Unblock" in the properties of the ZIP before extracting it.
 In the other commands of this page, write then `.venv\Scripts\python` in place of `python` and `.venv\Scripts\python -m pip` in place of `pip`.
 Training, the backtest, the forward test and the tests need more packages: `.venv\Scripts\python -m pip install -r requirements.txt`. On Windows, TensorFlow also needs the Microsoft Visual C++ Redistributable (x64), that many computers already have.
 
