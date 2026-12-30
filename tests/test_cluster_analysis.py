@@ -717,7 +717,7 @@ def test_workbook_open_in_another_program_is_explained(monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(openpyxl.Workbook, "save", save)
-    with pytest.raises(SystemExit, match="clusters_1h.xlsx is open in another program"):
+    with pytest.raises(SystemExit, match="not saved, .*clusters_1h.xlsx is open in another program or can not be written"):
         cam.main(["--interval", "1h", "--excel"])
 
 

@@ -531,7 +531,7 @@ def main(arguments=None):
         try:
             SaveIndicatorWorkbook(path, *AnalyseIndicators(options.interval, trainLength, testStart, spaces))
         except PermissionError:
-            raise SystemExit(f"{path} is open in another program, close it and run again")
+            raise SystemExit(f"The workbook was not saved, {path} is open in another program or can not be written")
 
         print(f"\nExcel: {path}")
 
