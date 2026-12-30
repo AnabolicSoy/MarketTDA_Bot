@@ -1,3 +1,4 @@
+-c constraints.txt
 customtkinter==6.0.0
 gudhi==3.13.0
 h5py==3.14.0; python_version < "3.14"

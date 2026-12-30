@@ -5,13 +5,15 @@ import shutil
 import subprocess
 import sys
 import venv
-from importlib.metadata import packages_distributions
+from importlib.metadata import packages_distributions, requires
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 ROOT = Path(__file__).parent.parent
 PYTHON = Path(sys.base_prefix) / "python.exe"
+FAST = "--without-pip"  # for a venv, whose pip takes half a minute to install. Other commands of Python ignore it at the end
 LIMIT = 600  # seconds, only for a program that never ends. A busy computer takes minutes where a free one takes seconds
 
 
@@ -25,7 +27,7 @@ def imported_packages(path):
 
 def packages(file):
     lines = (ROOT / file).read_text(encoding="utf-8").splitlines()
-    return {re.split("[=<>]", line)[0].strip().lower() for line in lines if not line.startswith("-r")}
+    return {re.split("[=<>]", line)[0].strip().lower() for line in lines if not line.startswith(("-", "#"))}
 
 
 def test_every_imported_package_is_in_the_requirements():
@@ -37,6 +39,18 @@ def test_every_imported_package_is_in_the_requirements():
     distributions = packages_distributions()
     missing = {name for name in names if not required & {d.lower() for d in distributions.get(name, [])}}
     assert "numpy" in names and missing == set()
+
+
+def test_every_installed_package_has_a_tested_version():
+    """Also the ones that nobody chose: a new version of them could break a program that nobody touched."""
+    chosen = set().union(*(packages(f"requirements{x}.txt") for x in ("", "-window", "-dev")))
+    needed, new = set(), chosen
+    while new:
+        found = [Requirement(line) for name in new for line in requires(name) or []]
+        names = {re.sub("[-_.]+", "-", x.name).lower() for x in found if not x.marker or x.marker.evaluate({"extra": ""})}
+        needed, new = needed | new, names - needed - new
+    assert "-c constraints.txt" in (ROOT / "requirements-window.txt").read_text(encoding="utf-8").splitlines()
+    assert "pillow" in needed and needed - chosen - packages("constraints.txt") == {"certifi"}
 
 
 def test_the_window_starts_without_the_packages_of_the_training(tmp_path):
@@ -124,7 +138,8 @@ def start_with(tmp_path, **commands):
     program.mkdir(exist_ok=True)
     for name, lines in commands.items():
         (folder / f"{name}.bat").write_text("@echo off\n" + lines)
-    (program / "requirements-window.txt").write_text("")  # nothing to install
+    (program / "requirements-window.txt").write_text("")
+    (program / "pip.py").write_text("")  # nothing to install
     (program / "The_Market_Oracle.py").write_text("import sys; print('opened with', sys.prefix)")
     shutil.copy(ROOT / "start.bat", program)
     env = dict(os.environ, PATH=os.pathsep.join([str(folder), os.path.join(os.environ["SystemRoot"], "System32")]))
@@ -140,14 +155,14 @@ def start_with(tmp_path, **commands):
 def test_double_click_finds_a_python_without_py(tmp_path, change, works):
     """The one of the Microsoft Store and others only have the command python. An old one, or one that is not x64, can not install the packages."""
     (tmp_path / "sitecustomize.py").write_text(f"import sys; {change}")  # Python runs it when it starts
-    assert start_with(tmp_path, python=f'set "PYTHONPATH={tmp_path}"\n"{PYTHON}" %*') == works
+    assert start_with(tmp_path, python=f'set "PYTHONPATH={tmp_path}"\n"{PYTHON}" %* {FAST}') == works
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 @pytest.mark.parametrize("other_fits", [False, True])
 def test_double_click_asks_the_install_manager_for_a_missing_python(tmp_path, other_fits):
     """python.org gives it with 3.15, which has no gudhi. It installs another one after exec, else it ends with this negative code."""
-    manager = f'if not "%1"=="exec" exit /b -1610612730\necho %2>"{tmp_path / "asked"}"\n"{PYTHON}" %3 %4 %5'
+    manager = f'if not "%1"=="exec" exit /b -1610612730\necho %2>"{tmp_path / "asked"}"\n"{PYTHON}" %3 %4 %5 {FAST}'
     if other_fits:  # then the folder is what is wrong, and a second Python would not help
         (tmp_path / "program").mkdir()
         (tmp_path / "program/.venv").write_text("")
@@ -191,4 +206,4 @@ def test_double_click_ignores_what_another_python_left_in_windows(tmp_path, monk
     """Some programs set these variables for their own Python, and every other one then takes the packages of that one."""
     (tmp_path / "sitecustomize.py").write_text("raise SystemExit('packages of another Python')")
     monkeypatch.setenv(variable, str(tmp_path))
-    assert start_with(tmp_path, py=f'"{PYTHON}" %2 %3 %4')
+    assert start_with(tmp_path, py=f'"{PYTHON}" %2 %3 %4 {FAST}')
