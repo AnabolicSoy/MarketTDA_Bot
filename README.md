@@ -64,6 +64,8 @@ Other commands:
 
 The models that come with the project used 1000 days of candles. Trained again with only 50, the range models did worse
 than a simple formula, so import 1000 days before training one again.
+They age slowly: the error of a range model was about 1% higher after a year and 2% after two, so once a year is enough.
+For that, delete the folders of the models in `NN` and run `python NeuralNetModule.py`.
 
 If the window says that the folder of a model must be deleted, `git restore NN/DHL_1h_Q` (with the name of that model)
 brings back the one that came with the project, without training. If the project came in a ZIP, copy that folder from it again.
