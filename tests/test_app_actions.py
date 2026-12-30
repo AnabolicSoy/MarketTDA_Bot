@@ -816,7 +816,7 @@ def test_few_days_do_not_stop_the_other_predictions(oracle, project_models):
     store_1h_candles(oracle, 1_767_571_200_000)
     oracle.ProcessAllData()
     oracle.PredictCandle()
-    assert prediction_texts(oracle, "1d")[1] == " Range : not enough candles "
+    assert prediction_texts(oracle, "1d")[1] == " Range : needs 50 days of candles "
     assert "%" in prediction_texts(oracle, "1h")[1] and "%" in prediction_texts(oracle, "15m")[1]
 
 
