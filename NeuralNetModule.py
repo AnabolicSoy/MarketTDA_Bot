@@ -700,6 +700,20 @@ nextDayWeights = {
 }
 
 
+# range ( DHL ) of the 24 hours after each row of the inputs of the simple formula
+
+def NextDayRange(table):
+
+    means,hours,week = np.split( table , [ len(rangeWindows) , len(rangeWindows) + 24 ] , axis = 1 )
+
+    nextWeekday = ( hours @ np.arange(24) / 24 )[:,None]     ## part of the 24 hours in the weekday after the one of the first hour
+    week = ( 1 - nextWeekday ) * week + nextWeekday * np.roll(week,1,axis=1)
+
+    predicted = ( means - 100 ) @ nextDayWeights['means'] + hours @ nextDayWeights['hours'] + week @ nextDayWeights['weekdays']
+
+    return 100 + np.maximum( 0 , predicted )   ## the high is never below the low
+
+
 # range ( DHL ) of the 24 hours after the last 1h candle in the data base , None if there are too few candles for the longest mean
 
 def PredictNextDay():
@@ -712,14 +726,40 @@ def PredictNextDay():
     if not np.isfinite(table[-1]).all():
         raise ValueError("latest candles have invalid values")
 
-    means,hours,week = np.split( table[-1] , [ len(rangeWindows) , len(rangeWindows) + 24 ] )
+    return float( NextDayRange(table[-1:])[0] )
 
-    nextWeekday = hours @ np.arange(24) / 24     ## part of the 24 hours in the weekday after the one of the first hour
-    week = ( 1 - nextWeekday ) * week + nextWeekday * np.roll(week,1)
 
-    predicted = ( means - 100 ) @ nextDayWeights['means'] + hours @ nextDayWeights['hours'] + week @ nextDayWeights['weekdays']
+# ranges ( DHL ) predicted for the stored candles , each one with the candles before it only , and the ones that came
+# name : model with DHL as its output , None : the next 24 hours after each 1h candle
+# rows of [ open time , predicted , real ] , oldest first , without what a stop of the exchange cut
 
-    return 100 + max( 0.0 , float(predicted) )   ## the high is never below the low
+def PastRanges(name):
+
+    interval,dataTypes,history,ahead = '1h',formulaDataTypes,0,24
+
+    if name is not None:
+        metaData = ReadMetaData(name)
+        interval,dataTypes,history,ahead = metaData['modelTimeInerval'],metaData['dataType_Array'],metaData['regressionMod'],1
+
+    table = LoadInputTable(interval,dataTypes)
+
+    openTimes,high,low = np.array( dsh.GetDataArray_SQL('rawData_'+interval+'_s','openTime,high,low') , dtype = float ).reshape(-1,3).T
+
+    last = np.arange( history , len(table) - ahead )     ## the last candle that each prediction knows
+
+    X = np.hstack( [ table[last-z] for z in range(history+1) ] )     ## as in BuildInputRow
+
+    use = np.isfinite(X).all(axis=1) & ( openTimes[last+ahead] - openTimes[last] == ahead * dsh.INTERVAL_MS[interval] )
+    X,last = X[use],last[use]
+
+    if len(last) == 0:
+        return np.empty( (0,3) )
+
+    predicted = NextDayRange(X) if name is None else np.maximum( 100.0 , PredictSamples(name,X)[:,0] )
+
+    after = last[:,None] + np.arange( 1 , ahead+1 )
+
+    return np.column_stack( [ openTimes[last+1] , predicted , high[after].max(axis=1) / low[after].min(axis=1) * 100 ] )
 
 
 # the next 1h candle is usually already running , its closed 15m candles say part of its range

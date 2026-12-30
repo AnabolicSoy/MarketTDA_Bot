@@ -412,18 +412,18 @@ def button_commands(oracle, monkeypatch):
 
 
 def test_add_raw_data_button_does_not_trigger_the_clearing_import(oracle, button_commands):
-    oracle.uih.createUI("clear", "process", "add", *[None] * 8)
+    oracle.uih.createUI("clear", "process", "add", *[None] * 9)
     assert button_commands["Add Raw Data"] == "add"
     assert button_commands["Clear and Import Raw Data"] == "clear"
 
 
 def test_print_meta_data_button_has_its_name_once(oracle, button_commands):
-    oracle.uih.createUI(*[None] * 3, "meta", *[None] * 7)
+    oracle.uih.createUI(*[None] * 3, "meta", *[None] * 8)
     assert button_commands["Print Meta Data"] == "meta"
 
 
 def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_commands):
-    labels = oracle.uih.createUI(*[None] * 9, "predict", "update and predict")[-1]
+    labels = oracle.uih.createUI(*[None] * 9, "predict", "update and predict", None)[-1]
     assert button_commands["Predict Next Candle"] == "predict"
     assert button_commands["Update and Predict"] == "update and predict"
     assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 4, "15m": 2}  # 1h has a note below the frame
@@ -435,7 +435,7 @@ def test_window_shrinks_to_fit_a_small_screen(oracle, button_commands, monkeypat
     monkeypatch.setattr(oracle.uih.ctk.CTk, "winfo_screenwidth", lambda root: screen_width)
     monkeypatch.setattr(oracle.uih.ctk, "set_window_scaling", scales.append)
     monkeypatch.setattr(oracle.uih.ctk, "set_widget_scaling", scales.append)
-    oracle.uih.createUI(*[None] * 11)
+    oracle.uih.createUI(*[None] * 12)
     assert scales == expected
 
 
@@ -564,6 +564,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         "Add Raw Data": "AddData",
         "Predict Next Candle": "PredictCandle",
         "Update and Predict": "UpdateAndPredict",
+        "Past Predictions": "ShowPastPredictions",
         "Print Meta Data": "PrintMetaData",
         "Print Raw Data": "PrintRawData",
         "Print Processed Data": "PrintProcData",
@@ -1127,7 +1128,8 @@ def test_update_that_starts_by_itself_only_adds_the_new_candles(oracle, monkeypa
 
 
 @pytest.mark.parametrize("name, missing", [
-    ("PredictCandle", "1h or 15m"), ("ProcessAllData", "1d or 1h or 15m"), ("DebugFunc_2", "1h"), ("DebugFunc_3", "1h")])
+    ("PredictCandle", "1h or 15m"), ("ProcessAllData", "1d or 1h or 15m"), ("DebugFunc_2", "1h"), ("DebugFunc_3", "1h"),
+    ("ShowPastPredictions", "1h or 15m")])
 def test_button_without_any_candles_gives_the_reason(oracle, name, missing):
     for interval in ("1d", "1h", "15m"):
         oracle.dsh.DeleteLibrary_SQL(f"rawData_{interval}_s")
@@ -1224,7 +1226,7 @@ def test_error_with_a_sentence_for_the_user_is_shown_without_its_type(oracle, mo
 def test_error_in_a_button_is_shown_in_the_window(oracle, button_commands, monkeypatch, capsys):
     shown = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, message: shown.append(message))
-    root = oracle.uih.createUI(*[None] * 11)[0]
+    root = oracle.uih.createUI(*[None] * 12)[0]
     error = ConnectionError("no network")
     root.report_callback_exception(ConnectionError, error, None)  # what Tk calls when a button raises
     assert shown == ["no network"]
@@ -1329,3 +1331,60 @@ def test_debug_charts_say_what_each_panel_shows(oracle, monkeypatch, name, title
         np.testing.assert_allclose(shown, stored[-len(shown):])
         assert len(shown) >= len(stored) - 1  # the chart of the changes leaves the first candle out
     plt.close(figures[0])
+
+
+def show_past(oracle, monkeypatch):
+    figures = []
+    monkeypatch.setattr(plt, "show", lambda: figures.append(plt.gcf()))
+    oracle.ShowPastPredictions()
+    plt.close(figures[0])
+    return figures[0]
+
+
+def past_ranges(*ranges):
+    """As nnm.PastRanges gives them: open time, predicted and real, the high as a percentage of the low."""
+    return np.array([[i * HOUR, 100 + predicted, 100 + real] for i, (predicted, real) in enumerate(ranges)])
+
+
+def test_past_predictions_are_compared_with_what_happened(oracle, monkeypatch):
+    # the limits of a prediction of 1 % are 0.55 and 1.9 %
+    past = {"DHL_15m_V": past_ranges((1, 0.54), (1, 0.56), (1, 1.89), (1, 1.91), (2, 1.91)),
+            "DHL_1h_Q": past_ranges(*[(1, 1)] * 3, (1, 3)),
+            None: past_ranges(*[(1, 9)] * 500, *[(4, 3)] * 1000)}  # only the last thousand count
+    monkeypatch.setattr(oracle.nnm, "PastRanges", past.get)
+    figure = show_past(oracle, monkeypatch)
+    assert [ax.get_title() for ax in figure.axes] == ["next 15m candle : 60 % of the last 5 stayed between the limits",
+                                                      "next 1h candle : 75 % of the last 4 stayed between the limits",
+                                                      "next 24 hours : 100 % of the last 1000 stayed between the limits"]
+    legend, = figure.legends
+    names = [text.get_text() for text in legend.get_texts()]
+    assert names == ["limits (80%)", "predicted", "real", "real, outside the limits"]
+    band, inside, outside = figure.axes[0].collections
+    assert [x.get_label() for x in (band, *figure.axes[0].lines, inside, outside)] == names
+    np.testing.assert_allclose(figure.axes[0].lines[0].get_ydata(), [1, 1, 1, 1, 2])
+    np.testing.assert_allclose(inside.get_offsets()[:, 1], [0.56, 1.89, 1.91])
+    np.testing.assert_allclose(outside.get_offsets()[:, 1], [0.54, 1.91])
+    heights = band.get_paths()[0].vertices[:, 1]
+    assert (heights.min(), heights.max()) == pytest.approx((0.55, 3.8))
+
+
+def test_past_predictions_leave_the_current_ones_in_the_window(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    before = prediction_texts(oracle)
+    states = []
+    monkeypatch.setattr(oracle.rootUI, "update", lambda: states.append(button_states(oracle)))
+    monkeypatch.setattr(oracle.nnm, "PastRanges", lambda model: past_ranges((1, 1)))
+    show_past(oracle, monkeypatch)
+    assert prediction_texts(oracle) == before != NO_PREDICTION
+    assert states and all(state == ["disabled"] * 2 for state in states)  # with years of candles it takes seconds
+    assert button_states(oracle) == ["normal"] * 2
+
+
+def test_past_predictions_show_what_has_enough_candles(oracle, monkeypatch, project_models):
+    oracle.ProcessAllData()  # 240 candles of 15m, the first prediction needs 168, and only 60 of 1h
+    assert [ax.get_title().split(" : ")[0] for ax in show_past(oracle, monkeypatch).axes] == ["next 15m candle"]
+    oracle.dsh.cursor.execute(f"DELETE FROM rawData_15m_s WHERE openTime >= {100 * HOUR // 4}")
+    oracle.ProcessAllData()
+    with pytest.raises(ValueError, match="not enough candles, import more days"):
+        oracle.ShowPastPredictions()

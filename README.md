@@ -30,6 +30,8 @@ and shows the predictions. The data is public, so no account or key is needed. T
 It goes back as many days as the list "days to download" says, 50 at first. A number can also be written there.
 With "Keep predictions updated" the window does the same by itself when a candle ends, as long as it is open. If that fails,
 it says so below the option and tries again.
+"Past Predictions" opens a chart with the predictions that the program would have made in the last days, next to what happened,
+and says how many of the last 1000 stayed between the limits. The models of the project were trained before those candles.
 
 The other buttons do one step at a time:
 

@@ -15,6 +15,7 @@ import NeuralNetModule as nnm
 
 from contextlib import contextmanager
 from datetime import datetime
+from importlib import import_module
 from threading import Thread
 
 import gc
@@ -544,6 +545,69 @@ def UpdateAndPredict(onlyNew = False): # the last closed candles of every interv
         PredictCandle()
 
 
+def ShowPastPredictions(): # the ones that the program would have made before each candle , against what happened
+
+    print("ShowPastPredictions --- Start")
+
+    RequireCandles(['1h','15m'])
+
+    past = {}
+
+    with LongJob() as KeepAlive:
+
+        for interval,title in [('15m',"next 15m candle"),('1h',"next 1h candle"),('1d',"next 24 hours")]:
+
+            KeepAlive()
+
+            candles,model = RANGE_MODELS[interval]
+
+            if HasCandles(candles):
+                past[title] = nnm.PastRanges(model)[-1000:]
+
+        InBackground(import_module,KeepAlive)("matplotlib.pyplot")   # the first time in a computer it looks at all the fonts
+
+    past = { title : rows for title,rows in past.items() if len(rows) > 0 }
+
+    if len(past) == 0:
+        raise ValueError("not enough candles, import more days")
+
+    import matplotlib.pyplot as plt
+
+    fig, axs = plt.subplots(nrows=len(past), squeeze=False, figsize=(10,6), layout="constrained")   # fits in a laptop
+
+    fig.suptitle("Past predictions, each one made before its candle began\n\n")   # the names of the colours are below it
+
+    for ax,(title,rows) in zip(axs[:,0],past.items()):
+
+        times = rows[:,0].astype('int64').astype('datetime64[ms]')
+        predicted,real = rows[:,1] - 100 , rows[:,2] - 100
+        low,high = [ predicted * x for x in RANGE_MARGIN ]
+        inside = ( low <= real ) & ( real <= high )
+
+        ax.set_title(f"{title} : {inside.mean()*100:.0f} % of the last {len(rows)} stayed between the limits")
+
+        times,predicted,real,low,high,inside = [ x[-168:] for x in (times,predicted,real,low,high,inside) ]   # a week of hours , more points can not be told apart
+
+        ax.fill_between(times, low, high, color = "#257de0", alpha = 0.15, linewidth = 0, label = "limits (80%)")
+        ax.plot(times, predicted, color = "#257de0", linewidth = 2, label = "predicted")
+        ax.scatter(times[inside], real[inside], s = 12, color = "#666666", zorder = 3, label = "real")
+        ax.scatter(times[~inside], real[~inside], s = 26, color = "#f47230", marker = "^", zorder = 3, label = "real, outside the limits")
+
+        ax.set_ylabel("range in %")
+        ax.set_ylim(bottom = 0)
+        ax.margins(x = 0.01)
+        ax.grid(color = "#e7e7e7")
+        ax.set_axisbelow(True)
+
+    axs[-1,0].set_xlabel("time in UTC")
+
+    fig.legend(*axs[0,0].get_legend_handles_labels(), loc = "upper center", bbox_to_anchor = (0.5,0.97), ncols = 4, frameon = False)
+
+    plt.show()
+
+    print("ShowPastPredictions --- End") # Show Past Predictions
+
+
 def PrintSizes(tableName): # tableName : without the interval
 
     for interval in SelectedIntervals():
@@ -783,7 +847,7 @@ def DebugFunc_3():
 
 if __name__ == "__main__":
 
-    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict)
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict,ShowPastPredictions)
 
     UpdateUI()
 

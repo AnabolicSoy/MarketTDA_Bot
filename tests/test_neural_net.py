@@ -902,6 +902,60 @@ def test_next_day_says_when_the_latest_candles_are_invalid():
         nnm.PredictNextDay()
 
 
+# ---- PastRanges
+
+def random_hours(count=200, seed=0):
+    """1h candles of random ranges, each one with its four 15m candles, all of them processed."""
+    rng = np.random.default_rng(seed)
+    rising_candles(rng.uniform(0.2, 2, count))
+    quarters = rng.uniform(0.1, 1, 4 * count)
+    fill("proc_Ord0_Data_15m_s", [[100 + x] + [100] * 7 for x in quarters])
+    fill("rawData_15m_s", [[1, 100 + x, 100, 100, 1, 1, 1, i * 900_000] for i, x in enumerate(quarters)])
+
+
+def forget_last(interval):
+    for table in (f"proc_Ord0_Data_{interval}_s", f"rawData_{interval}_s"):
+        dsh.cursor.execute(f"DELETE FROM {table} WHERE rowid = (SELECT max(rowid) FROM {table})")
+
+
+@pytest.mark.parametrize("name, interval", [("DHL_15m_V", "15m"), ("DHL_1h_Q", "1h"), ("DHL_1h_V", "1h"), (None, "1h")])
+def test_past_ranges_are_what_the_program_predicted_then(monkeypatch, name, interval):
+    monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
+    random_hours()
+    past = nnm.PastRanges(name)
+    step = dsh.INTERVAL_MS[interval]
+    candles = dsh.GetDataArray_SQL(f"rawData_{interval}_s", "openTime,high,low")
+    ahead = 24 if name is None else 1
+    assert len(past) == len(candles) - 167 - ahead  # the first one needs 168 candles, the last one what came after it
+    for _ in range(ahead):
+        forget_last(interval)
+    for openTime, predicted, real in past[:-4:-1]:
+        assert openTime == nnm.NextOpenTime(interval)
+        now = nnm.PredictNextDay() if name is None else nnm.PredictNextCandle(name)["DHL"]
+        assert predicted == pytest.approx(now, abs=1e-9)
+        after = [(high, low) for time, high, low in candles if openTime <= time < openTime + ahead * step]
+        assert len(after) == ahead
+        assert real == pytest.approx(max(x for x, _ in after) / min(x for _, x in after) * 100)
+        forget_last(interval)
+
+
+@pytest.mark.parametrize("name, lost", [("DHL_1h_V", 1), (None, 24)])
+def test_past_ranges_leave_out_what_a_stop_of_the_exchange_cut(monkeypatch, name, lost):
+    """The candle after it is not the next one, and 24 candles are then more than 24 hours."""
+    monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
+    random_hours(300)
+    every = nnm.PastRanges(name)
+    dsh.cursor.execute(f"UPDATE rawData_1h_s SET openTime = openTime - {2 * 3_600_000} WHERE openTime < {250 * 3_600_000}")
+    assert len(nnm.PastRanges(name)) == len(every) - lost
+
+
+@pytest.mark.parametrize("count", [0, 1, 24, 168])
+def test_past_ranges_without_enough_candles_are_none(monkeypatch, count):
+    monkeypatch.setattr(nnm, "fileAdress", os.path.dirname(nnm.__file__) + "/NN/")
+    random_hours(count)
+    assert nnm.PastRanges("DHL_1h_Q").shape == nnm.PastRanges(None).shape == (0, 3)
+
+
 # ---- PredictRunningHour
 
 def running_hour(*candles):

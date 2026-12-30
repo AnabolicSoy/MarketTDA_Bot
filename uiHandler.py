@@ -32,7 +32,7 @@ def setButtonState(root, state): # "normal" or "disabled"
             widget.configure(state = state)
 
 
-def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3,_predict,_updateAndPredict):
+def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_printProcData,_printRawData, _debugFunc1, _debugFunc2,_debugFunc3,_predict,_updateAndPredict,_pastPredictions):
 
     root = ctk.CTk()
     root.report_callback_exception = showError
@@ -84,6 +84,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     btn_UpdateAndPredict = ctk.CTkButton(root,text = "Update and Predict",command = _updateAndPredict, width = 160, height = 32)
     btn_UpdateAndPredict.place(relx = 0.25, rely = 0.2)
+
+    btn_PastPredictions = ctk.CTkButton(root,text = "Past Predictions",command = _pastPredictions, width = 160, height = 32)
+    btn_PastPredictions.place(relx = 0.25, rely = 0.25)
 
     check_KeepUpdated = ctk.CTkCheckBox(root,text = "Keep predictions updated", width = 200, height = 32)   # the same as the button above , by itself
     check_KeepUpdated.place(relx = 0.25, rely = 0.3)
