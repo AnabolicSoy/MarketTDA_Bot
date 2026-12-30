@@ -162,7 +162,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     label_Note.place(relx = 0.60, rely = 0.44)
     label_Prediction["1h"].append(label_Note)
 
-    label_News = ctk.CTkLabel(root, text = "" , height = 32 , text_color = ("#B35900","orange"))   # one color for the light windows , one for the dark ones
+    label_News = ctk.CTkLabel(root, text = "" , height = 32 , text_color = "orange")
     label_News.place(relx = 0.40, rely = 0.51)
 
 
