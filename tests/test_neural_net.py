@@ -824,20 +824,32 @@ def rising_candles(ranges):
     fill("rawData_1h_s", [[1, float(y), float(y / (1 + x / 100)), 1, 1, 1, 1, i * 3_600_000] for i, (x, y) in enumerate(zip(ranges, high))])
 
 
-@pytest.mark.parametrize("hours, sunday, monday, tuesday", [(53 * 24 - 12, 12, 12, 0), (53 * 24, 0, 24, 0), (54 * 24, 0, 0, 24)])
-def test_next_day_is_the_range_of_the_24_hours_ahead(hours, sunday, monday, tuesday):
-    rising_candles([0.2 if (x // 24 + 3) % 7 == 0 else 0.1 for x in range(hours)])  # twice as much on mondays
-    assert nnm.PredictNextDay() == pytest.approx(100 * 1.001 ** (sunday + tuesday) * 1.002 ** monday, abs=0.1)
+@pytest.mark.parametrize("hours, weekdays", [(11 * 24, {0: 1}), (11 * 24 - 6, {6: 0.25, 0: 0.75}), (12 * 24, {1: 1})])
+def test_next_day_is_the_range_of_the_24_hours_ahead(hours, weekdays):
+    """The weights of the weekdays are shared by the ones that the 24 hours touch, monday is 0."""
+    rising_candles([0.5] * hours)
+    weights = nnm.nextDayWeights
+    expected = 0.5 * sum(weights["means"]) + weights["hours"][hours % 24] + sum(weights["weekdays"][x] * part for x, part in weekdays.items())
+    assert nnm.PredictNextDay() == pytest.approx(100 + expected)
 
 
-def test_next_day_needs_50_days():
-    rising_candles([0.1] * 1199)
+def test_next_day_uses_each_mean_with_its_weight():
+    rising_candles([0.2] * 200 + [0.4] * 10)
+    means = [0.4, 0.4, 0.4, (14 * 0.2 + 10 * 0.4) / 24, (158 * 0.2 + 10 * 0.4) / 168]
+    weights = nnm.nextDayWeights  # the 18 hours of a friday that are left, and 6 of the saturday
+    expected = np.dot(means, weights["means"]) + weights["hours"][18] + 0.25 * weights["weekdays"][4] + 0.75 * weights["weekdays"][5]
+    assert nnm.PredictNextDay() == pytest.approx(100 + expected)
+
+
+def test_next_day_needs_a_week():
+    rising_candles([0.5] * 167)
     assert nnm.PredictNextDay() is None
+    rising_candles([0.5] * 168)
+    assert nnm.PredictNextDay() > 100
 
 
 def test_next_day_is_never_negative():
-    # Ranges that shrink to nothing: the next step of the line is below zero
-    rising_candles(np.linspace(0.5, 0, 1200).tolist())
+    rising_candles([0.0] * 9 * 24)  # the weight of a saturday is below zero
     assert nnm.PredictNextDay() == 100
 
 

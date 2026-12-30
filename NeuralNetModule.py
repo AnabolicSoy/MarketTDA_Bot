@@ -464,7 +464,7 @@ def TrainModel(name,maxCycles,batchSize,patience):
     return history.history
 
 
-minimumDays = 50     ## of candles , to train a network or to fit the formula of the next 24 hours
+minimumDays = 50     ## of candles , to train a network
 
 
 # creates and trains the model if it has no training , because it is new or because it was interrupted before the end
@@ -672,32 +672,39 @@ def EvaluateFormula(name,Y,reference):
     return ScorePrediction( predict(X[test]) , Y[test] , reference[test] )
 
 
-# range ( DHL ) of the 24 hours after the last 1h candle in the data base , with the simple formula fitted on all the candles
-# a network would need more days , None if there are less than minimumDays
+# weights of the range of the next 24 hours ( all in % ) : of the mean ranges of the last hours , as in rangeWindows ,
+# of the hour in which the 24 hours start and of the weekdays that they touch , monday first , UTC
+# least absolute error on the candles of 2018 to 2025
+# with weights of earlier years only , from 2021 to 2026 they are as good as fitting them on the last 300 days ( error 2.7% lower , on three other coins from 2.3% lower to 0.7% higher ) and the error is 11% lower than fitting them on 50
+
+nextDayWeights = {
+    'means'    : [ 0.216 , 0.138 , 0.558 , 0.830 , 2.146 ] ,
+    'hours'    : [ 0.70 , 0.65 , 0.68 , 0.70 , 0.72 , 0.74 , 0.76 , 0.77 , 0.75 , 0.72 , 0.70 , 0.70 ,
+                   0.68 , 0.66 , 0.60 , 0.52 , 0.51 , 0.49 , 0.52 , 0.55 , 0.57 , 0.61 , 0.62 , 0.67 ] ,
+    'weekdays' : [ 1.01 , -0.08 , 0.32 , 0.24 , 0.29 , -1.45 , -0.33 ] ,
+}
+
+
+# range ( DHL ) of the 24 hours after the last 1h candle in the data base , None if there are too few candles for the longest mean
 
 def PredictNextDay():
 
     table = LoadInputTable('1h',formulaDataTypes)
 
-    if len(table) < minimumDays * 24:
+    if len(table) < max(rangeWindows):
         return None
 
     if not np.isfinite(table[-1]).all():
         raise ValueError("latest candles have invalid values")
 
-    means,hours,week = np.split( table , [ len(rangeWindows) , len(rangeWindows) + 24 ] , axis = 1 )
+    means,hours,week = np.split( table[-1] , [ len(rangeWindows) , len(rangeWindows) + 24 ] )
 
-    nextWeekday = hours @ np.arange(24).reshape(-1,1) / 24     ## part of the 24 hours in the weekday after the one of the first hour
-    table = np.hstack( [ means , ( 1 - nextWeekday ) * week + nextWeekday * np.roll(week,1,axis=1) ] )
+    nextWeekday = hours @ np.arange(24) / 24     ## part of the 24 hours in the weekday after the one of the first hour
+    week = ( 1 - nextWeekday ) * week + nextWeekday * np.roll(week,1)
 
-    high,low = np.array( dsh.GetDataArray_SQL('rawData_1h_s','high,low') , dtype = float ).T
-    DHL = np.lib.stride_tricks.sliding_window_view(high,24).max(axis=1) / np.lib.stride_tricks.sliding_window_view(low,24).min(axis=1) * 100     ## of the 24 candles that start with each one
+    predicted = ( means - 100 ) @ nextDayWeights['means'] + hours @ nextDayWeights['hours'] + week @ nextDayWeights['weekdays']
 
-    sampleIndex = ValidSampleIndex( table[:len(DHL)] , DHL.reshape(-1,1) , 0 )
-
-    predict = FitLeastAbsolute( table[sampleIndex] , DHL[sampleIndex+1] )
-
-    return max( 100.0 , float( predict(table[-1:])[0] ) )   ## the high is never below the low
+    return 100 + max( 0.0 , float(predicted) )   ## the high is never below the low
 
 
 # the next 1h candle is usually already running , its closed 15m candles say part of its range

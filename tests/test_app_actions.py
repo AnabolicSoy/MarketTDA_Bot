@@ -441,7 +441,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
-    assert program["SelectedDays"]() == 300  # with 50 the next 24 hours are predicted worse
+    assert program["SelectedDays"]() == 50
 
     root = program["rootUI"]
     assert root.title() == "Market Oracle"
@@ -805,8 +805,8 @@ def test_error_of_another_model_is_not_hidden_by_the_one_without_15m_candles(ora
     assert asked == ["DHL_15m_V"]
 
 
-def test_next_24_hours_are_predicted_from_50_days(oracle, project_models):
-    store_1h_candles(oracle, 1_767_571_200_000, 50 * 24)  # as after importing "50 days", the shortest choice in the window
+def test_next_24_hours_are_predicted_from_a_week(oracle, project_models):
+    store_1h_candles(oracle, 1_767_571_200_000, 7 * 24)
     oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")  # the daily candles are not used
     oracle.ProcessAllData()
     oracle.PredictCandle()
@@ -814,11 +814,12 @@ def test_next_24_hours_are_predicted_from_50_days(oracle, project_models):
 
 
 def test_few_days_do_not_stop_the_other_predictions(oracle, project_models):
-    store_1h_candles(oracle, 1_767_571_200_000)
+    store_1h_candles(oracle, 1_767_571_200_000, 7 * 24 - 1)
     oracle.ProcessAllData()
-    oracle.PredictCandle()
-    assert prediction_texts(oracle, "1d")[1] == " Range : needs 50 days of candles "
-    assert "%" in prediction_texts(oracle, "1h")[1] and "%" in prediction_texts(oracle, "15m")[1]
+    with pytest.raises(ValueError, match="^1h : not enough candles, import more days$"):
+        oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[1] == " Range : needs 7 days of candles "
+    assert "%" in prediction_texts(oracle, "15m")[1]
 
 
 @pytest.mark.parametrize("missing, predicted", [("1h", "15m"), ("15m", "1h")])

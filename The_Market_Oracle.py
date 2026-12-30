@@ -302,7 +302,7 @@ RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiple
 def RangeText(DHL,running = None): # DHL : None with too few candles , running : low limit , prediction and high limit ( DHL ) of an hour that already started
 
     if DHL is None:
-        return f"needs {nnm.minimumDays} days of candles"
+        return f"needs {max(nnm.rangeWindows)//24} days of candles"
 
     candleRange = DHL - 100   # high above the low
     low,high = [ candleRange * x for x in RANGE_MARGIN ]
