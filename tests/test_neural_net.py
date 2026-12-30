@@ -590,6 +590,14 @@ def test_samples_in_use_by_another_program_are_not_damaged(monkeypatch):
         nnm.LoadSamples("m")
 
 
+def test_samples_that_do_not_fit_in_memory_are_not_damaged(monkeypatch):
+    def fail(path):
+        raise MemoryError
+    monkeypatch.setattr(nnm.np, "load", fail)
+    with pytest.raises(MemoryError):
+        nnm.LoadSamples("m")
+
+
 @pytest.mark.parametrize("quarters", [0, 299 * 4])
 def test_prediction_says_when_the_15m_candles_are_missing(quarters):
     """As after an update of the 1h candles only: there are enough of them, and none is wrong."""
