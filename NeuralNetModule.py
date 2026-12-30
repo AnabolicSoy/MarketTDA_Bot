@@ -690,7 +690,7 @@ def EvaluateFormula(name,Y,reference):
 # weights of the range of the next 24 hours ( all in % ) : of the mean ranges of the last hours , as in rangeWindows ,
 # of the hour in which the 24 hours start and of the weekdays that they touch , monday first , UTC
 # least absolute error on the candles of 2018 to 2025
-# with weights of earlier years only , from 2021 to 2026 they are as good as fitting them on the last 300 days ( error 2.7% lower , on three other coins from 2.3% lower to 0.7% higher ) and the error is 11% lower than fitting them on 50
+# with weights of earlier years only , from 2021 to 2026 they are as good as fitting them on the last 300 days ( error 1% lower , on three other coins from 2.3% lower to 0.7% higher ) and the error is 8% lower than fitting them on 50 ( 3076 moments )
 
 nextDayWeights = {
     'means'    : [ 0.216 , 0.138 , 0.558 , 0.830 , 2.146 ] ,
