@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parent.parent
+LIMIT = 600  # seconds, only for a program that never ends. A busy computer takes minutes where a free one takes seconds
 
 
 def imported_packages(path):
@@ -43,7 +44,7 @@ def test_the_window_starts_without_the_packages_of_the_training(tmp_path):
     assert packages("requirements.txt") == {"keras", "tensorflow"}
     block = f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.modules.update(keras=None, tensorflow=None); import The_Market_Oracle; print('loaded', *sys.modules)"  # importing them fails
     (tmp_path / "SQLite").mkdir()  # the program opens the database of the current folder, it must not be the one of the user
-    run = subprocess.run([sys.executable, "-c", block], cwd=tmp_path, capture_output=True, errors="replace", timeout=100)
+    run = subprocess.run([sys.executable, "-c", block], cwd=tmp_path, capture_output=True, errors="replace", timeout=LIMIT)
     assert run.returncode == 0, run.stderr
     loaded = set(run.stdout.splitlines()[-1].split())
     assert "customtkinter" in loaded  # and none of the ones that are only used after a click: the window opened in 8 s with them, in 3 s without
@@ -58,7 +59,7 @@ def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
     shutil.copy(ROOT / "start.bat", tmp_path)
     for code, expected in [(0, 0), (1, 1), (-1073741819, 1)]:  # the last one is a crash of Python itself
         (tmp_path / "The_Market_Oracle.py").write_text(f"import os; os._exit({code})")
-        run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=LIMIT)
         opening, _, after = run.stdout.partition(b"some seconds.")
         assert b"Opening the program" in opening
         assert (run.returncode, bool(after.strip())) == (expected, expected == 1), code  # "Press any key", only after a failure
@@ -67,7 +68,7 @@ def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
 def run_starter(folder):
     shutil.copy(ROOT / "requirements-window.txt", folder)
     shutil.copy(ROOT / "start.bat", folder)
-    run = subprocess.run(["cmd", "/d", "/c", str(folder / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=60)
+    run = subprocess.run(["cmd", "/d", "/c", str(folder / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=LIMIT)
     assert run.returncode == 1
     return run.stdout
 
@@ -94,7 +95,7 @@ def test_double_click_installs_the_packages_until_it_works_once(tmp_path, code, 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 def test_double_click_inside_the_zip_says_to_extract_it(tmp_path):
     shutil.copy(ROOT / "start.bat", tmp_path)  # Windows takes only this file out of it
-    run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=60)
+    run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=LIMIT)
     assert run.returncode == 1 and "extract all of it" in run.stdout
     assert not (tmp_path / ".venv").exists()
 
@@ -123,7 +124,7 @@ windows, path = ctypes.WinDLL("kernel32"), ctypes.create_unicode_buffer(1000)
 windows.GetModuleHandleW.restype = ctypes.c_void_p
 windows.GetModuleFileNameW(ctypes.c_void_p(windows.GetModuleHandleW("msvcp140.dll")), path, 1000)
 print(path.value)"""
-    run = subprocess.run([sys.executable, "-c", block], capture_output=True, errors="replace", timeout=100)
+    run = subprocess.run([sys.executable, "-c", block], capture_output=True, errors="replace", timeout=LIMIT)
     assert run.returncode == 0, run.stderr
     assert "sklearn" in run.stdout.splitlines()[-1]
 

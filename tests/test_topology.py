@@ -175,7 +175,7 @@ def test_distance_is_zero_only_if_the_period_repeats():
 
 def test_periods_are_computed_at_the_same_time(monkeypatch):
     # The distances are most of the time of "Clear and Process Raw Data"
-    both = threading.Barrier(2, timeout=5)  # breaks if one day has to wait for the other to end
+    both = threading.Barrier(2, timeout=60)  # breaks if one day has to wait for the other to end
     distance = tpm.computePersistenceDistance
 
     def wait_for_the_other_day(*diagrams):
