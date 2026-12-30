@@ -45,8 +45,8 @@ The other buttons do one step at a time:
 
 A range is how far the highest price is above the lowest one. About 8 in 10 candles stay between the two limits
 that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
-The predictions do not know the calendar of the news: in the 1h or 15m candle with the US inflation or jobs figures
-(8:30 in New York) or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one.
+The predictions do not know the calendar of the news: in the candle with the US inflation or jobs figures (8:30 in New York)
+or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one in 1h, and 2.5 to 4.5 times in 15m.
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 "---" means that there is no prediction: none was made since the program opened or since the candles changed, it failed,
 or its candles were not imported yet. When it fails, a message says why. When only the price change is missing, the reason
