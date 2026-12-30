@@ -63,6 +63,12 @@ def test_double_click_says_what_to_do_when_the_python_of_the_folder_is_gone(tmp_
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_second_double_click_during_the_installation_says_to_wait(tmp_path):
+    venv.create(tmp_path / ".venv")  # pip is not there yet, as in the first seconds of the other window
+    assert "If another window is installing them, wait for it" in run_starter(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_written(tmp_path):
     (tmp_path / ".venv").write_text("")  # the folder can not be created, as in one where nobody can write
     assert "move this folder to one where you can write" in run_starter(tmp_path)

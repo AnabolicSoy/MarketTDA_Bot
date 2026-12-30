@@ -26,7 +26,7 @@ fc /b requirements.txt .venv\installed.txt >nul 2>&1
 if not errorlevel 1 goto open
 "%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 (
-    echo The packages could not be installed. Check the connection and open this file again. If it still fails, delete the folder .venv first.
+    echo The packages could not be installed. If another window is installing them, wait for it. Otherwise check the connection and open this file again. If it still fails, delete the folder .venv first.
     goto failed
 )
 copy /y requirements.txt .venv\installed.txt >nul
