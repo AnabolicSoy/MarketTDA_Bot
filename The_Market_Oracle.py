@@ -14,7 +14,7 @@ import TopologyModule as tpm
 import NeuralNetModule as nnm
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime,timezone
 from importlib import import_module
 from threading import Thread
 
@@ -406,9 +406,33 @@ def UpdateByItself(): # with the option of the window , when the candle of a pre
         lb_updateFailed.configure(text = f"failed at {datetime.now():%H:%M}, see the terminal")
 
 
+# in UTC , the dates that the BLS ( bls.gov/schedule ) and the Fed ( federalreserve.gov , revised on 12/11/2026 ) published for 2027. They can still change
+NEWS = {
+    "US inflation figures" : ["2027-01-13 13:30","2027-02-11 13:30","2027-03-10 13:30","2027-04-13 12:30","2027-05-12 12:30","2027-06-10 12:30",
+                              "2027-07-14 12:30","2027-08-11 12:30","2027-09-14 12:30","2027-10-14 12:30","2027-11-10 13:30","2027-12-10 13:30"],
+    "US jobs figures" : ["2027-01-08 13:30","2027-02-05 13:30","2027-03-05 13:30","2027-04-02 12:30","2027-05-07 12:30","2027-06-04 12:30",
+                         "2027-07-02 12:30","2027-08-06 12:30","2027-09-03 12:30","2027-10-08 12:30","2027-11-05 12:30","2027-12-03 13:30"],
+    "Fed decision" : ["2027-01-27 19:00","2027-03-17 18:00","2027-04-28 18:00","2027-06-09 18:00","2027-07-28 18:00","2027-09-15 18:00","2027-11-17 19:00"],
+}
+
+newsNames = dict(sorted( (datetime.fromisoformat(time + "+00:00").timestamp(),name) for name,times in NEWS.items() for time in times ))   # by the time in seconds
+
+
+def NewsText(now): # now : in seconds. The first news of the next 24 hours , until the end of its 1h candle
+
+    for time,name in newsNames.items():
+        if now < time - time%3600 + 3600 and time - now <= 24*3600:
+            return ( f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the range of that candle is usually 1.5 to 3 times the predicted one in 1h, "
+                      "2.5 to 4.5 times in 15m " )
+
+    return ""
+
+
 def KeepCandlesCurrent(): # while the window is open
 
     ShowClosedCandles()
+
+    lb_news.configure(text = NewsText(datetime.now().timestamp()))
 
     rootUI.after(5000,KeepCandlesCurrent)
 
@@ -850,7 +874,7 @@ def DebugFunc_3():
 
 if __name__ == "__main__":
 
-    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict,ShowPastPredictions)
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_news , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict,ShowPastPredictions)
 
     UpdateUI()
 

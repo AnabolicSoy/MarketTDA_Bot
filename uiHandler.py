@@ -162,6 +162,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     label_Note.place(relx = 0.60, rely = 0.44)
     label_Prediction["1h"].append(label_Note)
 
+    label_News = ctk.CTkLabel(root, text = "" , height = 32 , text_color = ("#B35900","orange"))   # one color for the light windows , one for the dark ones
+    label_News.place(relx = 0.40, rely = 0.51)
+
 
 
     label_LastDataUpdate = [label_LastDataUpdate_1d , label_LastDataUpdate_1h ,label_LastDataUpdate_15m ]
@@ -188,7 +191,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     root.resizable(False, False)
 
-    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount , check_KeepUpdated , label_UpdateFailed , label_Prediction
+    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount , check_KeepUpdated , label_UpdateFailed , label_News , label_Prediction
 
 
 print(" > initialize UI Handler ")

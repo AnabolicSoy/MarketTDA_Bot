@@ -8,7 +8,9 @@ import threading
 import time
 import tkinter
 from contextlib import closing
+from datetime import datetime, timezone
 from tkinter import messagebox
+from zoneinfo import ZoneInfo
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -546,6 +548,9 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
 
     program["lb_updateFailed"].configure(text="failed at 00:00, see the terminal")
     program["lb_prediction"]["1h"][3].configure(text="simpler model used, see the terminal")
+    program["lb_news"].configure(text=program["NewsText"](next(iter(program["newsNames"])) - 60))
+    root.update_idletasks()  # the labels get the size of the new texts
+    assert box(program["lb_news"])[0] + box(program["lb_news"])[2] < 1440  # all of it can be read
     written, controls = [[widget for widget in root.winfo_children() if type(widget) in types] for types in (
         [oracle.uih.ctk.CTkLabel], [oracle.uih.ctk.CTkButton, oracle.uih.ctk.CTkComboBox, oracle.uih.ctk.CTkCheckBox])]
     for control in controls:  # no text next to a button is under it
@@ -553,8 +558,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         for label in written:
             x2, y2, w2, h2 = box(label)
             assert x2 + w2 <= x or x + w <= x2 or y2 + h2 <= y or y + h <= y2, (control.cget("command"), label.cget("text"))
-    program["lb_updateFailed"].configure(text="")
-    program["lb_prediction"]["1h"][3].configure(text="")
+    for label in (program["lb_updateFailed"], program["lb_prediction"]["1h"][3], program["lb_news"]):
+        label.configure(text="")
 
     def column(widget):
         return widget.place_info()["relx"]
@@ -566,6 +571,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
             assert column(program[labels][position].master) == titles[title]
     for interval, title in (("15m", "next 15m candle"), ("1h", "next 1h candle"), ("1d", "next 24 hours")):
         assert column(program["lb_prediction"][interval][0].master) == titles[title]
+    assert column(program["lb_news"]) == titles["next 15m candle"]  # below the predictions
+    assert column(program["lb_updateFailed"]) == column(program["check_KeepUpdated"])  # below the option
 
     captions = texts(widget for widget in program["rootUI"].winfo_children() if isinstance(widget, oracle.uih.ctk.CTkLabel))
     assert "interval to add or print" in captions and "days to download" in captions
@@ -753,6 +760,43 @@ def test_the_marks_are_kept_current_while_the_window_is_open(oracle, monkeypatch
     oracle.KeepCandlesCurrent()
     assert prediction_texts(oracle)[0] == " Candle : 2026-01-05 01:00 UTC (closed) "
     assert planned == [(5000, oracle.KeepCandlesCurrent)]
+
+
+def test_the_news_are_at_the_hours_when_the_us_publishes_them(oracle):
+    in_new_york = [(name, datetime.fromtimestamp(time_, ZoneInfo("America/New_York"))) for time_, name in oracle.newsNames.items()]
+    hours = {"US inflation figures": (8, 30), "US jobs figures": (8, 30), "Fed decision": (14, 0)}  # there, in winter and in summer
+    assert {(name, when.hour, when.minute) for name, when in in_new_york} == {(name, *hour) for name, hour in hours.items()}
+    assert list(oracle.newsNames) == sorted(oracle.newsNames)
+    in_2027 = [(name, when) for name, when in in_new_york if when.year == 2027]
+    months = {name: sorted(when.month for other, when in in_2027 if other == name) for name in hours}
+    assert months["US inflation figures"] == months["US jobs figures"] == list(range(1, 13))
+    assert len(months["Fed decision"]) == 7  # the eighth meeting of 2027 has no decision
+    assert {(name, when.weekday()) for name, when in in_2027 if name != "US inflation figures"} == {("US jobs figures", 4), ("Fed decision", 2)}
+
+
+@pytest.mark.parametrize("now, expected", [
+    ("2027-06-08 17:59", ""),
+    ("2027-06-08 18:00", "Fed decision at 18:00 UTC"),      # 24 hours before
+    ("2027-06-09 17:00", "Fed decision at 18:00 UTC"),      # the next one is also less than 24 hours away
+    ("2027-06-09 18:59", "Fed decision at 18:00 UTC"),      # the hour that has it is still open
+    ("2027-06-09 19:00", "US inflation figures at 12:30 UTC"),
+    ("2027-06-10 12:59", "US inflation figures at 12:30 UTC"),
+    ("2027-06-10 13:00", ""),
+    ("2028-01-12 13:00", ""),                               # after the last known one
+])
+def test_the_window_warns_of_the_news_of_the_next_24_hours(oracle, monkeypatch, now, expected):
+    """The ranges of these candles are far above the predicted ones, the models do not know the calendar."""
+    class Clock(oracle.datetime):
+        @classmethod
+        def now(cls):
+            return datetime.fromisoformat(now).replace(tzinfo=timezone.utc)
+
+    monkeypatch.setattr(oracle, "datetime", Clock)
+    monkeypatch.setattr(oracle.rootUI, "after", lambda wait, function: None, raising=False)
+    oracle.lb_news.text = "old"
+    oracle.KeepCandlesCurrent()
+    assert oracle.lb_news.text.split(" : ")[0].strip() == expected
+    assert ("1.5 to 3 times" in oracle.lb_news.text) == bool(expected)
 
 
 START = 1_767_571_200  # 05/01/2026 00:00 UTC, in seconds

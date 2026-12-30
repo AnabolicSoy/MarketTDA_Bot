@@ -120,4 +120,5 @@ def oracle(monkeypatch):
     monkeypatch.setattr(app, "predictedFrom", None)
     monkeypatch.setattr(app, "check_KeepUpdated", FakeCheckBox(), raising=False)
     monkeypatch.setattr(app, "lb_updateFailed", FakeLabel(), raising=False)
+    monkeypatch.setattr(app, "lb_news", FakeLabel(), raising=False)
     return app
