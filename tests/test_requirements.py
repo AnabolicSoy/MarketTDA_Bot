@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import venv
 from importlib.metadata import packages_distributions, requires
 from pathlib import Path
@@ -109,6 +110,41 @@ def test_double_click_installs_the_packages_until_it_works_once(tmp_path, code, 
     (pip / "__main__.py").write_text(f"import os; os._exit({code})")
     run_starter(tmp_path)  # there is no program to open
     assert (tmp_path / ".venv/installed.txt").exists() == installed
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_double_click_installs_again_the_package_that_was_cut_in_the_middle(tmp_path):
+    """pip sees the metadata, takes the package as installed and leaves it without the other files."""
+    venv.create(tmp_path / ".venv")
+    site = tmp_path / ".venv/Lib/site-packages"
+    for file in ("whole-1.0.dist-info/METADATA", "whole-1.0.dist-info/RECORD", "cut-1.0.dist-info/METADATA"):
+        (site / file).parent.mkdir(exist_ok=True)
+        (site / file).write_text("")
+    (site / "pip.py").write_text("import glob; print('pip sees', *glob.glob('*.dist-info', root_dir=__file__[:-6]))")
+    assert "pip sees whole-1.0.dist-info\n" in run_starter(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_only_one_window_installs_the_packages(tmp_path):
+    venv.create(tmp_path / ".venv")
+    begun, end = tmp_path / "begun", tmp_path / "end"
+    (tmp_path / ".venv/Lib/site-packages/pip.py").write_text(f"""import os, time
+open({str(begun)!r}, "x")  # fails the second time
+while not os.path.exists({str(end)!r}): time.sleep(.05)""")
+    for name in ("requirements-window.txt", "start.bat"):
+        shutil.copy(ROOT / name, tmp_path)
+    first = subprocess.Popen(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        while not begun.exists():
+            assert first.poll() is None
+            time.sleep(.05)
+        second = subprocess.run(first.args, stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=LIMIT)
+        assert "wait for it" in second.stdout and "FileExistsError" not in second.stderr
+        assert not (tmp_path / ".venv/installed.txt").exists()
+    finally:
+        end.write_text("")
+        first.wait(LIMIT)
+    assert (tmp_path / ".venv/installed.txt").exists()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")

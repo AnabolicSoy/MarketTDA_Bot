@@ -39,7 +39,12 @@ if not "%ERRORLEVEL%"=="0" (
 rem The copy says which packages were installed: an installation that stopped half-way is done again, and so is an old one
 fc /b requirements-window.txt .venv\installed.txt >nul 2>&1
 if not errorlevel 1 goto open
-"%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements-window.txt
+(
+    rem pip takes a package as installed before all its files are there. One without RECORD was cut in the middle, this lets pip install it again
+    for /d %%d in (.venv\Lib\site-packages\*.dist-info) do if not exist "%%d\RECORD" rmdir /s /q "%%d"
+    "%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements-window.txt
+) 9>.venv\installing.txt
+rem The line above keeps that file open until pip ends, so a second window can not install in the same folder at the same time
 if not "%ERRORLEVEL%"=="0" (
     echo The packages could not be installed. If another window is installing them, wait for it. Otherwise check the connection and open this file again. If it still fails, delete the folder .venv first.
     goto failed
