@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parent.parent
+PYTHON = Path(sys.base_prefix) / "python.exe"
 LIMIT = 600  # seconds, only for a program that never ends. A busy computer takes minutes where a free one takes seconds
 
 
@@ -74,20 +75,24 @@ def run_starter(folder):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
-def test_double_click_says_what_to_do_when_the_python_of_the_folder_is_gone(tmp_path):
+@pytest.mark.parametrize("crash", [False, True])
+def test_double_click_says_what_to_do_when_the_python_of_the_folder_does_not_start(tmp_path, crash):
     venv.create(tmp_path / ".venv")
-    settings = tmp_path / ".venv/pyvenv.cfg"
-    settings.write_text(re.sub(r"(home|executable) = .*", r"\1 = C:\\no python here", settings.read_text()))
+    if crash:
+        (tmp_path / ".venv/Lib/site-packages/sitecustomize.py").write_text("import os; os._exit(-1073741819)")
+    else:
+        settings = tmp_path / ".venv/pyvenv.cfg"
+        settings.write_text(re.sub(r"(home|executable) = .*", r"\1 = C:\\no python here", settings.read_text()))
     assert "Delete the folder .venv" in run_starter(tmp_path)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
-@pytest.mark.parametrize("code, installed", [(0, True), (1, False)])
+@pytest.mark.parametrize("code, installed", [(0, True), (1, False), (-1073741819, False)])  # the last one is a crash of Python
 def test_double_click_installs_the_packages_until_it_works_once(tmp_path, code, installed):
     venv.create(tmp_path / ".venv")
     pip = tmp_path / ".venv/Lib/site-packages/pip"
     pip.mkdir()
-    (pip / "__main__.py").write_text(f"raise SystemExit({code})")
+    (pip / "__main__.py").write_text(f"import os; os._exit({code})")
     run_starter(tmp_path)  # there is no program to open
     assert (tmp_path / ".venv/installed.txt").exists() == installed
 
@@ -112,23 +117,42 @@ def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_writ
     assert "move this folder to one where you can write" in run_starter(tmp_path)
 
 
+def start_with(tmp_path, **commands):
+    """Runs start.bat on a computer that only has these commands, with a program that needs no packages."""
+    folder, program = tmp_path / "commands", tmp_path / "program"
+    folder.mkdir()
+    program.mkdir(exist_ok=True)
+    for name, lines in commands.items():
+        (folder / f"{name}.bat").write_text("@echo off\n" + lines)
+    (program / "requirements-window.txt").write_text("")  # nothing to install
+    (program / "The_Market_Oracle.py").write_text("import sys; print('opened with', sys.prefix)")
+    shutil.copy(ROOT / "start.bat", program)
+    env = dict(os.environ, PATH=os.pathsep.join([str(folder), os.path.join(os.environ["SystemRoot"], "System32")]))
+    run = subprocess.run(["cmd", "/d", "/c", str(program / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True,
+                         errors="replace", timeout=LIMIT, env=env)
+    works = f"opened with {program / '.venv'}" in run.stdout
+    assert ("Install Python" in run.stdout, run.returncode) == (not works, 0 if works else 1), run.stdout
+    return works
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 @pytest.mark.parametrize("change, works", [("", True), ("sys.version_info = (3, 11, 9)", False), ("sys.version = sys.version.replace('AMD64', 'ARM64')", False)])
 def test_double_click_finds_a_python_without_py(tmp_path, change, works):
     """The one of the Microsoft Store and others only have the command python. An old one, or one that is not x64, can not install the packages."""
-    commands, program = tmp_path / "commands", tmp_path / "program"
-    commands.mkdir()
-    program.mkdir()
-    (commands / "sitecustomize.py").write_text(f"import sys; {change}")  # Python runs it when it starts
-    (commands / "python.bat").write_text(f'@set "PYTHONPATH={commands}"\n@"{Path(sys.base_prefix) / "python.exe"}" %*')
-    (program / "requirements-window.txt").write_text("")  # nothing to install
-    (program / "The_Market_Oracle.py").write_text("import sys; print('opened with', sys.prefix)")
-    shutil.copy(ROOT / "start.bat", program)
-    env = dict(os.environ, PATH=os.pathsep.join([str(commands), os.path.join(os.environ["SystemRoot"], "System32")]))
-    run = subprocess.run(["cmd", "/d", "/c", str(program / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True,
-                         errors="replace", timeout=LIMIT, env=env)
-    assert (f"opened with {program / '.venv'}" in run.stdout, "Install Python" in run.stdout) == (works, not works), run.stdout
-    assert run.returncode == (0 if works else 1)
+    (tmp_path / "sitecustomize.py").write_text(f"import sys; {change}")  # Python runs it when it starts
+    assert start_with(tmp_path, python=f'set "PYTHONPATH={tmp_path}"\n"{PYTHON}" %*') == works
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+@pytest.mark.parametrize("other_fits", [False, True])
+def test_double_click_asks_the_install_manager_for_a_missing_python(tmp_path, other_fits):
+    """python.org gives it with 3.15, which has no gudhi. It installs another one after exec, else it ends with this negative code."""
+    manager = f'if not "%1"=="exec" exit /b -1610612730\necho %2>"{tmp_path / "asked"}"\n"{PYTHON}" %3 %4 %5'
+    if other_fits:  # then the folder is what is wrong, and a second Python would not help
+        (tmp_path / "program").mkdir()
+        (tmp_path / "program/.venv").write_text("")
+    works = start_with(tmp_path, py=manager, python=f'"{PYTHON}" %*' if other_fits else "exit /b 1")
+    assert (works, (tmp_path / "asked").exists()) == (not other_fits, not other_fits)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the runtime of Visual C++ is a file of Windows")

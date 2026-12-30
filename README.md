@@ -12,7 +12,7 @@ some unfinished code is a result of pure math conjecture and the ideas at the ti
 
 ## How to use
 
-Use Python 3.14, 3.13 or 3.12, all tested: the packages can not be installed with 3.11 or older.
+Use Python 3.14, 3.13 or 3.12, all tested: the packages can not be installed with 3.11 or older, and not yet with 3.15, the one that python.org shows first.
 On Windows it must be the x64 one, also on a computer with an ARM processor.
 Run every command from the project folder.
 
@@ -20,6 +20,7 @@ Run every command from the project folder.
     python The_Market_Oracle.py
 
 On Windows a double click on `start.bat` does both. The first time it takes some minutes, it puts the packages of the window in `.venv`.
+With the Python install manager of python.org, it also installs one of these versions of Python when there is none.
 In the other commands of this page, write then `.venv\Scripts\python` in place of `python` and `.venv\Scripts\python -m pip` in place of `pip`.
 Training, the backtest, the forward test and the tests need more packages: `.venv\Scripts\python -m pip install -r requirements.txt`. On Windows, TensorFlow also needs the Microsoft Visual C++ Redistributable (x64), that many computers already have.
 
