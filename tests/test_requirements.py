@@ -36,12 +36,13 @@ def test_every_imported_package_is_in_the_requirements():
     assert "numpy" in names and missing == set()
 
 
-def test_the_window_starts_without_the_packages_of_the_training():
+def test_the_window_starts_without_the_packages_of_the_training(tmp_path):
     """start.bat does not install them, they are three quarters of the size."""
     assert "-r requirements-window.txt" in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
     assert packages("requirements.txt") == {"keras", "tensorflow"}
-    block = "import sys; sys.modules.update(keras=None, tensorflow=None); import The_Market_Oracle"  # importing them fails
-    run = subprocess.run([sys.executable, "-c", block], cwd=ROOT, capture_output=True, errors="replace", timeout=100)
+    block = f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.modules.update(keras=None, tensorflow=None); import The_Market_Oracle"  # importing them fails
+    (tmp_path / "SQLite").mkdir()  # the program opens the database of the current folder, it must not be the one of the user
+    run = subprocess.run([sys.executable, "-c", block], cwd=tmp_path, capture_output=True, errors="replace", timeout=100)
     assert run.returncode == 0, run.stderr
 
 
