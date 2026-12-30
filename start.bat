@@ -1,9 +1,13 @@
 @echo off
 rem Opens the program with a double click. The first time it also installs the packages of the window in .venv
 
+setlocal
 rem Not cd, it can not enter a network folder. pushd gives such a folder a letter until popd
 pushd "%~dp0"
 set "PYTHON=.venv\Scripts\python.exe"
+rem Some programs leave these set for their own Python, and every other one then takes the packages of that one
+set "PYTHONHOME="
+set "PYTHONPATH="
 
 rem Inside a ZIP, Windows takes out only the file that is opened
 if not exist requirements-window.txt (

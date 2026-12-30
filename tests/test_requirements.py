@@ -183,3 +183,12 @@ def test_double_click_works_in_a_network_folder(tmp_path):
     lines = (ROOT / "start.bat").read_text().splitlines()
     before = [lines[x - 1] for x, line in enumerate(lines) if line.startswith("exit /b")]
     assert before == ["popd", "popd"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+@pytest.mark.parametrize("variable", ["PYTHONHOME", "PYTHONPATH"])
+def test_double_click_ignores_what_another_python_left_in_windows(tmp_path, monkeypatch, variable):
+    """Some programs set these variables for their own Python, and every other one then takes the packages of that one."""
+    (tmp_path / "sitecustomize.py").write_text("raise SystemExit('packages of another Python')")
+    monkeypatch.setenv(variable, str(tmp_path))
+    assert start_with(tmp_path, py=f'"{PYTHON}" %2 %3 %4')
