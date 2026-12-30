@@ -122,6 +122,8 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
             importFunction(SelectedDays(), intervals, True)
         except dsh.Refused as error:
             raise ConnectionError(f"{error}. The stored candles did not change") from error
+        except dsh.req.exceptions.SSLError as error: # a ConnectionError too, but the internet works
+            raise ConnectionError("The connection to Binance is not secure, check the date of the computer and if an antivirus or this network opens the connections. The stored candles did not change") from error
         except (dsh.req.ConnectionError, dsh.req.Timeout) as error:
             raise ConnectionError("Binance did not answer, check the internet connection. The stored candles did not change") from error
         except dsh.req.HTTPError as error: # after trying again, unless it is no use

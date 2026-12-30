@@ -938,6 +938,17 @@ def test_import_without_internet_is_explained(oracle, monkeypatch, error):
     assert button_states(oracle) == ["normal", "normal"]
 
 
+def test_connection_that_is_not_secure_is_explained(oracle, monkeypatch):
+    """The internet works: the date of the computer is wrong, or an antivirus or a company opens the connection."""
+    def download():
+        raise oracle.dsh.req.exceptions.SSLError("certificate verify failed: certificate is not yet valid")
+
+    with pytest.raises(ConnectionError, match="^The connection to Binance is not secure, check the date of the computer") as shown:
+        run_import(oracle, monkeypatch, download)
+    assert "not yet valid" in str(shown.value.__cause__)
+    assert button_states(oracle) == ["normal", "normal"]
+
+
 def test_refusal_of_binance_is_explained(oracle, monkeypatch):
     def refuse(session, method, url, **kwargs):
         response = oracle.dsh.req.Response()
