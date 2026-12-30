@@ -19,7 +19,7 @@ Run every command from the project folder.
     python The_Market_Oracle.py
 
 On Windows a double click on `start.bat` does both. The first time it takes some minutes, it puts the packages in `.venv`.
-The other commands of this page then need `.venv\Scripts\activate` first, in the same Command Prompt.
+In the other commands of this page, write then `.venv\Scripts\python` and `.venv\Scripts\pip` in place of `python` and `pip`.
 
 "Update and Predict" does everything: it downloads the BTCUSDT candles that are missing, computes the indicators
 and shows the predictions. The data is public, so no account or key is needed. The program never sends orders.
