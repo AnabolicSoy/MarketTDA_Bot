@@ -1,3 +1,4 @@
+import gc
 import os
 import re
 import sqlite3
@@ -456,6 +457,32 @@ def test_the_window_does_not_reserve_memory_for_threads_that_do_not_help(oracle,
     assert run.stdout.split()[-1:] == [expected], run.stderr
 
 
+def test_a_closed_chart_does_not_end_the_program_during_a_job(oracle, tmp_path):
+    code = """if True:
+        import runpy, sys, tkinter, weakref
+        import uiHandler
+
+        class Chart:  # what matplotlib leaves of a closed one: its own Tcl, that only this thread can free, in a reference cycle
+            def __init__(self):
+                self.tcl, self.itself = tkinter.Tcl(), self
+
+        def mainloop(root):
+            root.withdraw()
+            program = sys._getframe(1).f_globals
+            closed = weakref.ref(Chart())
+            program["InBackground"](lambda: [[x] for x in range(200000)], root.update)()  # so many objects start the garbage collector
+            assert closed() is not None
+            program["CollectGarbage"]()
+            print("freed" if closed() is None else "kept")
+            root.destroy()
+
+        uiHandler.ctk.CTk.mainloop = mainloop
+        runpy.run_path(sys.argv[1], run_name="__main__")"""
+    env = {**os.environ, "PYTHONPATH": os.path.dirname(oracle.__file__)}
+    run = subprocess.run([sys.executable, "-c", code, oracle.__file__], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert (run.returncode, run.stdout.split()[-1:]) == (0, ["freed"]), run.stderr
+
+
 @pytest.fixture
 def program(oracle, monkeypatch, capsys):
     """The names of the program after it ran as a script, with its real window, which is never shown."""
@@ -477,6 +504,7 @@ def program(oracle, monkeypatch, capsys):
     assert capsys.readouterr().out.isascii()  # other letters, as in the name of a folder, can not always be written to a file
     yield names
     names["rootUI"].destroy()
+    gc.enable()  # the program turns it off
 
 
 def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # one test, because a second window can fail to open

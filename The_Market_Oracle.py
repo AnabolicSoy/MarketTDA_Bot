@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from threading import Thread
 
+import gc
 import sqlite3 as sql
 import traceback
 
@@ -413,6 +414,14 @@ def KeepCandlesCurrent(): # while the window is open
     UpdateByItself() # after the line above , it can take some seconds
 
 
+def CollectGarbage(): # while the window is open. Not automatically , it can happen in another thread and there a closed chart ends the program
+
+    gc.disable()
+    gc.collect()
+
+    rootUI.after(60000,CollectGarbage)
+
+
 def ClearPredictions():
 
     for interval in RANGE_MODELS:
@@ -754,6 +763,8 @@ if __name__ == "__main__":
     UpdateUI()
 
     KeepCandlesCurrent()
+
+    CollectGarbage()
 
     rootUI.after(500,LoadPackagesEarly) # the window is drawn first
 
