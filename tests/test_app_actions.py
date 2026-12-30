@@ -524,8 +524,9 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
 
     captions = texts(widget for widget in program["rootUI"].winfo_children() if isinstance(widget, oracle.uih.ctk.CTkLabel))
     assert "interval to add or print" in captions and "days to download" in captions
-    assert any("KeepCandlesCurrent" in str(program["rootUI"].tk.call("after", "info", job))
-               for job in program["rootUI"].tk.splitlist(program["rootUI"].tk.call("after", "info")))
+    planned = [str(program["rootUI"].tk.call("after", "info", job))
+               for job in program["rootUI"].tk.splitlist(program["rootUI"].tk.call("after", "info"))]
+    assert all(any(name in job for job in planned) for name in ("KeepCandlesCurrent", "LoadPackagesEarly"))
 
     buttons = {widget.cget("text").strip(): widget for widget in program["rootUI"].winfo_children()
                if isinstance(widget, oracle.uih.ctk.CTkButton)}
@@ -674,6 +675,27 @@ def test_prediction_left_on_the_screen_is_marked_when_its_candle_closes(oracle, 
     oracle.ShowClosedCandles()
     assert prediction_texts(oracle) == [" Candle : 2026-01-05 01:00 UTC (closed) "] + before[1:]
     assert "closed" not in prediction_texts(oracle, "1d")[0]
+
+
+@pytest.mark.parametrize("error", [None, ModuleNotFoundError("No module named 'gudhi'")])
+def test_the_packages_of_the_first_press_are_loaded_while_the_window_waits(oracle, monkeypatch, error):
+    pressed, loaded, shown = threading.Event(), [], []
+
+    def load():
+        pressed.wait(60)
+        loaded.append(threading.current_thread())
+        if error:
+            raise error  # only the press that needs them explains it, nobody asked for anything yet
+
+    monkeypatch.setattr(oracle.tpm, "LoadPackages", load)
+    monkeypatch.setattr(threading, "excepthook", shown.append)  # writes the errors of a thread in the console
+    oracle.LoadPackagesEarly()
+    assert loaded == []  # it does not wait for them
+    thread, = (x for x in threading.enumerate() if x.name.endswith("(Load)"))
+    assert thread.daemon  # nor does closing the window
+    pressed.set()
+    thread.join(60)
+    assert loaded == [thread] and shown == []
 
 
 def test_the_marks_are_kept_current_while_the_window_is_open(oracle, monkeypatch):

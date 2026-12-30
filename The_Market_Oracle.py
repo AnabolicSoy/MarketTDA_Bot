@@ -106,6 +106,18 @@ def InBackground(function,KeepAlive): # the same function, but the window answer
     return Call
 
 
+def LoadPackagesEarly(): # while the window waits for the first press, which would be 4 seconds longer
+
+    def Load():
+
+        try:
+            tpm.LoadPackages()
+        except Exception: # the press that needs them says what is wrong
+            pass
+
+    Thread(target = Load, daemon = True).start() # closing the window does not wait for it
+
+
 def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
 
     with LongJob() as KeepAlive:
@@ -742,6 +754,8 @@ if __name__ == "__main__":
     UpdateUI()
 
     KeepCandlesCurrent()
+
+    rootUI.after(500,LoadPackagesEarly) # the window is drawn first
 
     print("-- running UI main Loop --")
     rootUI.mainloop()
