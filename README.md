@@ -56,6 +56,7 @@ The other buttons do one step at a time:
 | Clear and Process Raw Data | Computes all the indicators again |
 | Predict Next Candle | Predicts with the candles that are stored |
 | Print Meta Data | Writes in the terminal how many candles are stored, and from when to when |
+| Print Raw Data, Print Processed Data, Debug 1, 2 and 3 | For who changes the program: the size of the tables in the terminal, and charts of some indicators |
 
 ## What the predictions mean
 
