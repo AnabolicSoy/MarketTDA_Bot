@@ -18,6 +18,7 @@ from datetime import datetime
 from threading import Thread
 
 import sqlite3 as sql
+import traceback
 
 import numpy as np
 
@@ -355,11 +356,49 @@ def ShowClosedCandles():
         lb_prediction[interval][0].configure(text = CandleText(interval,openTime))
 
 
+RETRY_MINUTES = [1,2,4,8,15]   # until UpdateByItself tries again , the last one repeats. Binance blocks for longer who insists
+
+attempts = 0      # of UpdateByItself since the predictions were up to date
+nextAttempt = 0   # not before this time , in seconds
+
+
+def UpdateByItself(): # with the option of the window , when the candle of a prediction is over or there is no prediction
+
+    global attempts,nextAttempt
+
+    now = datetime.now().timestamp()
+
+    over = any( openTime is None or now >= (openTime + dsh.INTERVAL_MS[interval])/1000 + dsh.FINAL_AFTER + 5   # 5 more seconds , the clocks are not equal
+                for interval,openTime in shownCandles.items() )
+
+    if not over or not check_KeepUpdated.get():
+
+        if attempts > 0:
+            attempts,nextAttempt = 0,0
+            lb_updateFailed.configure(text = "")
+
+        return
+
+    if dsh.lockIsMine or now < nextAttempt: # this also runs during a job , to keep the window alive
+        return
+
+    nextAttempt = now + 60*RETRY_MINUTES[min(attempts,len(RETRY_MINUTES) - 1)]
+    attempts += 1
+
+    try:
+        UpdateAndPredict()
+    except Exception as error: # not in a box , there can be nobody to close it
+        traceback.print_exception(error)
+        lb_updateFailed.configure(text = f"failed at {datetime.now():%H:%M}, see the terminal")
+
+
 def KeepCandlesCurrent(): # while the window is open
 
     ShowClosedCandles()
 
     rootUI.after(5000,KeepCandlesCurrent)
+
+    UpdateByItself() # after the line above , it can take some seconds
 
 
 def ClearPredictions():
@@ -698,7 +737,7 @@ def DebugFunc_3():
 
 if __name__ == "__main__":
 
-    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict)
+    rootUI, lb_lastUpdate, lb_rawCount, lb_processedCount, dropdown_TimeInterval , dropdown_Amount , check_KeepUpdated , lb_updateFailed , lb_prediction = uih.createUI(ImportAllData,ProcessAllData,AddData,PrintMetaData,PrintProcData,PrintRawData,DebugFunc_1,DebugFunc_2,DebugFunc_3,PredictCandle,UpdateAndPredict)
 
     UpdateUI()
 

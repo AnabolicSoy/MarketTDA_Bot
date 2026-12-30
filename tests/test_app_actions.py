@@ -405,7 +405,7 @@ def button_commands(oracle, monkeypatch):
         def __getattr__(self, name):
             return lambda *args, **kwargs: None
 
-    for widget in ("CTk", "CTkButton", "CTkLabel", "CTkFrame", "CTkComboBox"):
+    for widget in ("CTk", "CTkButton", "CTkLabel", "CTkFrame", "CTkComboBox", "CTkCheckBox"):
         monkeypatch.setattr(oracle.uih.ctk, widget, FakeWidget)
     return commands
 
@@ -487,6 +487,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         " Raw Data : 60 candles (60.0 days) ", " Raw Data : 60 candles (2.5 days) ", " Raw Data : 240 candles (2.5 days) "]
     assert [texts(program["lb_prediction"][interval]) for interval in ("1h", "15m", "1d")] == [
         NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
+    assert program["check_KeepUpdated"].cget("text") == "Keep predictions updated"
+    assert program["check_KeepUpdated"].get() == 0  # only who asks for it has a program that downloads by itself
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
     assert program["SelectedDays"]() == 50
@@ -683,6 +685,92 @@ def test_the_marks_are_kept_current_while_the_window_is_open(oracle, monkeypatch
     oracle.KeepCandlesCurrent()
     assert prediction_texts(oracle)[0] == " Candle : 2026-01-05 01:00 UTC (closed) "
     assert planned == [(5000, oracle.KeepCandlesCurrent)]
+
+
+START = 1_767_571_200  # 05/01/2026 00:00 UTC, in seconds
+
+
+@pytest.fixture
+def keep_updated(oracle, monkeypatch):
+    """The window with its option on: run(seconds, update) lets that time pass and gives the moments when update was called."""
+    seconds = [0]
+
+    class Clock(oracle.datetime):
+        def timestamp(self):
+            return START + seconds[0]
+
+        @classmethod
+        def now(cls):
+            return cls(2026, 1, 5, 0, seconds[0] // 60 % 60)
+
+    def run(time_, update):
+        calls = []
+        monkeypatch.setattr(oracle, "UpdateAndPredict", lambda: calls.append(seconds[0]) or update(START + seconds[0]))
+        for _ in range(0, time_, 5):
+            oracle.KeepCandlesCurrent()
+            seconds[0] += 5
+        return calls
+
+    monkeypatch.setattr(oracle, "datetime", Clock)
+    monkeypatch.setattr(oracle.rootUI, "after", lambda wait, function: None, raising=False)
+    monkeypatch.setattr(oracle, "attempts", 0)
+    monkeypatch.setattr(oracle, "nextAttempt", 0)
+    monkeypatch.setattr(oracle.check_KeepUpdated, "on", True)
+    oracle.ClearPredictions()
+    return run
+
+
+def show_predictions(oracle, now):
+    for interval, candle in (("15m", 900), ("1h", 3600), ("1d", 3600)):  # 1d: the next 24 hours, from the running one
+        oracle.ShowPrediction(interval, now // candle * candle * 1000)
+
+
+def test_predictions_are_updated_by_themselves_when_a_candle_is_over(oracle, keep_updated):
+    # 10 seconds after each 15m candle: before that Binance can still change it
+    assert keep_updated(3600, lambda now: show_predictions(oracle, now)) == [0, 910, 1810, 2710]
+
+
+def test_predictions_are_not_updated_by_themselves_without_the_option(oracle, keep_updated, monkeypatch):
+    monkeypatch.setattr(oracle.check_KeepUpdated, "on", False)
+    assert keep_updated(3600, lambda now: None) == []
+
+
+@pytest.mark.parametrize("network, text", [(False, "failed at 00:45, see the terminal"), (True, "")])
+def test_update_that_gives_no_prediction_waits_longer_each_time(oracle, keep_updated, capsys, network, text):
+    """Without network, or with a clock that is ahead of the one of Binance. A box for each one would fill the screen."""
+    def update(now):
+        oracle.ClearPredictions()
+        if not network:
+            raise ConnectionError("Binance did not answer")
+
+    minutes = [0, 1, 3, 7, 15, 30, 45]
+    assert keep_updated(3600, update) == [60 * minute for minute in minutes]
+    assert oracle.lb_updateFailed.text == text
+    assert capsys.readouterr().err.count("ConnectionError: Binance did not answer") == (0 if network else len(minutes))
+    # the first one that works puts everything as before
+    assert keep_updated(1800, lambda now: show_predictions(oracle, now)) == [3600, 4510]
+    assert oracle.lb_updateFailed.text == ""
+
+
+def test_turning_the_option_off_and_on_tries_again_at_once(oracle, keep_updated, monkeypatch):
+    assert keep_updated(100, lambda now: None) == [0, 60]
+    monkeypatch.setattr(oracle.check_KeepUpdated, "on", False)
+    assert keep_updated(5, lambda now: None) == []
+    monkeypatch.setattr(oracle.check_KeepUpdated, "on", True)
+    assert keep_updated(5, lambda now: None) == [105]
+
+
+def test_update_does_not_start_by_itself_inside_another_job(oracle, keep_updated):
+    with oracle.dsh.OnlyThisProgram():  # the window answers during a job, so the timer runs too
+        assert keep_updated(60, lambda now: None) == []
+
+
+def test_closing_the_window_stops_the_update_that_started_by_itself(oracle, keep_updated):
+    def closed(now):
+        raise SystemExit
+
+    with pytest.raises(SystemExit):
+        keep_updated(5, closed)
 
 
 def test_nothing_is_marked_without_a_prediction(oracle, monkeypatch):

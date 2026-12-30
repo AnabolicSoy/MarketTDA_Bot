@@ -85,6 +85,12 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     btn_UpdateAndPredict = ctk.CTkButton(root,text = "Update and Predict",command = _updateAndPredict, width = 160, height = 32)
     btn_UpdateAndPredict.place(relx = 0.25, rely = 0.2)
 
+    check_KeepUpdated = ctk.CTkCheckBox(root,text = "Keep predictions updated", width = 200, height = 32)   # the same as the button above , by itself
+    check_KeepUpdated.place(relx = 0.25, rely = 0.3)
+
+    label_UpdateFailed = ctk.CTkLabel(root, text = "" , height = 32)
+    label_UpdateFailed.place(relx = 0.25, rely = 0.35)
+
 
 
     label_15m = ctk.CTkLabel(root, text = " 15-min data " , width = 256,height = 32)
@@ -179,7 +185,7 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
     root.resizable(False, False)
 
-    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount , label_Prediction
+    return root , label_LastDataUpdate , label_RawDataCount , label_ProcessedDataCount , dropdown_TimeInterval , dropdown_dataAmount , check_KeepUpdated , label_UpdateFailed , label_Prediction
 
 
 print(" > initialize UI Handler ")

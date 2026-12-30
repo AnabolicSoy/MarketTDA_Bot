@@ -38,6 +38,13 @@ class FakeLabel:
         self.text = text
 
 
+class FakeCheckBox:
+    on = False
+
+    def get(self):
+        return int(self.on)
+
+
 class FakeButton:
     state = "normal"
 
@@ -108,4 +115,6 @@ def oracle(monkeypatch):
     predictions = {"1h": [FakeLabel() for _ in range(4)], "15m": [FakeLabel() for _ in range(2)],
                    "1d": [FakeLabel() for _ in range(2)]}
     monkeypatch.setattr(app, "lb_prediction", predictions, raising=False)
+    monkeypatch.setattr(app, "check_KeepUpdated", FakeCheckBox(), raising=False)
+    monkeypatch.setattr(app, "lb_updateFailed", FakeLabel(), raising=False)
     return app
