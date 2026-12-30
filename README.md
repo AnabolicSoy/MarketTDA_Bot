@@ -65,6 +65,9 @@ touching this one:
     cd ../forward-test
     python forwardTestModule.py
 
+After the double click on `start.bat`, the packages are in the first folder. The last command is then
+`..\MarketTDA_Bot\.venv\Scripts\python forwardTestModule.py`, with the name of that folder.
+
 That code does not try a failed download again, it stops with a long error. Run it again then: the period is fixed, so
 starting over does not change the verdict.
 
