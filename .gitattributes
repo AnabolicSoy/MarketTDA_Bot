@@ -1,0 +1,2 @@
+# cmd.exe loses the labels of a file without carriage returns
+*.bat text eol=crlf
