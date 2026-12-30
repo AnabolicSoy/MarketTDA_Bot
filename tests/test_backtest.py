@@ -574,6 +574,18 @@ def test_chart_shows_every_seed_and_highlights_the_one_in_the_middle(monkeypatch
     bt.plt.close(figures[0])
 
 
+def test_chart_that_can_not_be_written_is_explained(tmp_path):
+    """The results are already on the screen, only the chart is missing."""
+    path = tmp_path / "x.png"
+    path.write_bytes(b"")
+    path.chmod(0o444)  # refused with the same error as a file open in another program
+    run = {"netReturn": 0.1, "equity": np.ones(3), "bandAt": np.array([0, 2]), "randomBand": np.ones((2, 2))}
+    result = {"runs": [run], "dates": np.arange(3).astype("datetime64[D]"), "buyAndHold": {"netReturn": 0.3, "equity": np.ones(3)}}
+    with pytest.raises(SystemExit, match="The chart was not saved, .*x.png is open in another program"):
+        bt.saveChart(result, bt.Settings(), path)
+    assert bt.plt.get_fignums() == []
+
+
 @pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_report_when_every_network_always_says_the_same(monkeypatch, capsys):
     class Silent(UntrainedNetworks):

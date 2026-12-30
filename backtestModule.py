@@ -562,8 +562,12 @@ def saveChart(result, settings, path, title=None):
     ax.spines[:].set_visible(False)
     ax.margins(x=0)
     ax.legend(frameon=False, labelcolor="#191919", loc="upper center", bbox_to_anchor=(0.5, -0.08), ncols=4, fontsize=9)
-    fig.savefig(path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
+    try:
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+    except PermissionError:
+        raise SystemExit(f"The chart was not saved, {path} is open in another program or can not be written")
+    finally:
+        plt.close(fig)
 
 
 def storedCandles(interval):
