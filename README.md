@@ -65,7 +65,8 @@ A range is how far the highest price is above the lowest one. About 8 in 10 cand
 that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
 
 "Price" shows between which prices Bitcoin stays until that candle, or those 24 hours, end, also in about 8 of 10 cases.
-When it leaves them, it goes up about as often as down.
+When it leaves them, it goes up about as often as down. They are not prices where it turns back: orders waiting for that
+at these prices did not earn their fees from 2019 to 2026.
 
 The predictions do not know the calendar of the news: in the candle with the US inflation or jobs figures (8:30 in New York)
 or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one in 1h, and 2.5 to 4.5 times in 15m.
