@@ -581,7 +581,7 @@ def PredictSamples(name,X):
 
 def NextOpenTime(modelTimeInterval):
 
-    return dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','openTime')[-1][0] + dsh.INTERVAL_MS[modelTimeInterval]
+    return dsh.GetDataArray_SQL('rawData_'+modelTimeInterval+'_s','MAX(openTime)')[0][0] + dsh.INTERVAL_MS[modelTimeInterval]
 
 
 def FormatTime(openTime):
@@ -597,7 +597,7 @@ def PredictNextCandle(name):
 
     clusterSpaces = cam.LoadClusterSpaces( fileAdress + str(name) + "/clusters.npz" ) if 'C' in metaData['dataType_Array'] else None
 
-    candleCount = len( dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'close' ) )
+    candleCount = dsh.GetDataArray_SQL( 'rawData_'+metaData['modelTimeInerval']+'_s' , 'COUNT(*)' )[0][0]
 
     if candleCount <= metaData['regressionMod']:
         raise ValueError("not enough candles, import more days")
@@ -740,8 +740,8 @@ def PredictRunningHour(DHL):
 
     hourOpen = NextOpenTime('1h')
 
-    closed = [ [ float(x) for x in prices ] for openTime,*prices in dsh.GetDataArray_SQL('rawData_15m_s','openTime,high,low,close')
-               if hourOpen <= openTime < hourOpen + dsh.INTERVAL_MS['1h'] ]
+    closed = [ [ float(x) for x in prices ] for prices in dsh.GetDataArray_SQL(
+               f"rawData_15m_s WHERE openTime >= {hourOpen} AND openTime < {hourOpen + dsh.INTERVAL_MS['1h']} ORDER BY openTime" , 'high,low,close' ) ]     ## not the whole table , with years of candles it stops the window
 
     if len(closed) == 0:
         return None
