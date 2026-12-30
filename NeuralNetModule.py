@@ -715,6 +715,8 @@ def NextDayRange(table):
 
 
 # range ( DHL ) of the 24 hours after the last 1h candle in the data base , None if there are too few candles for the longest mean
+# the first of them is usually already running : what it moved counts as one more closed hour if that gives a larger range
+# without it , after a move of more than 0.4 times the range predicted before that hour , their range had 4% to 9% more error in each year since 2019
 
 def PredictNextDay():
 
@@ -726,7 +728,16 @@ def PredictNextDay():
     if not np.isfinite(table[-1]).all():
         raise ValueError("latest candles have invalid values")
 
-    return float( NextDayRange(table[-1:])[0] )
+    rows = table[-1:]
+
+    hour = RunningHour()
+
+    if hour is not None:
+        ranges = np.append( table[-max(rangeWindows):,0] , hour[0] / hour[1] * 100 )     ## the first mean is the one of a single hour
+        means = [ ranges[-window:].mean() for window in rangeWindows ]
+        rows = np.vstack( [ rows , np.append( means , rows[0,len(means):] ) ] )
+
+    return float( NextDayRange(rows).max() )
 
 
 # ranges ( DHL ) predicted for the stored candles , each one with the candles before it only , and the ones that came

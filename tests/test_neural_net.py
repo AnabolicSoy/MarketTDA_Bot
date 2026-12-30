@@ -845,7 +845,8 @@ def test_evaluation_needs_a_price_or_range_output():
 # ---- PredictNextDay
 
 def rising_candles(ranges):
-    """1h candles with these ranges, in % of the low; each one starts where the previous one ended. 01/01/1970 was a thursday."""
+    """Only 1h candles with these ranges, in % of the low; each one starts where the previous one ended. 01/01/1970 was a thursday."""
+    dsh.DeleteLibrary_SQL("rawData_15m_s")
     high = 100 * np.cumprod(1 + np.array(ranges) / 100)
     fill("proc_Ord0_Data_1h_s", [[100.0 + x] + [100.0] * 9 for x in ranges])
     fill("rawData_1h_s", [[1, float(y), float(y / (1 + x / 100)), 1, 1, 1, 1, i * 3_600_000] for i, (x, y) in enumerate(zip(ranges, high))])
@@ -885,6 +886,17 @@ def test_next_day_needs_a_week():
     assert nnm.PredictNextDay() > 100
 
 
+@pytest.mark.parametrize("highest, more", [(104, 3), (100.5, 0)])
+def test_large_move_of_the_running_hour_counts_in_the_next_day(highest, more):
+    """The 24 hours start with that hour, and after a large move the next hours are larger too. A calm one is not over yet."""
+    rising_candles([1] * 200)
+    before = nnm.PredictNextDay()
+    fill("rawData_15m_s", [[1, high, 100, 1, 1, 1, 1, 200 * 3_600_000 + i * 900_000] for i, high in enumerate([100.2, highest])])
+    # as one more closed hour, of 4% against 1% in the others, it changes every mean
+    expected = more * sum(weight / count for weight, count in zip(nnm.nextDayWeights["means"], nnm.rangeWindows))
+    assert nnm.PredictNextDay() - before == pytest.approx(expected)
+
+
 def test_next_day_is_never_negative():
     rising_candles([0.0] * 9 * 24)  # the weight of a saturday is below zero
     assert nnm.PredictNextDay() == 100
@@ -919,6 +931,8 @@ def random_hours(count=200, seed=0):
 def forget_last(interval):
     for table in (f"proc_Ord0_Data_{interval}_s", f"rawData_{interval}_s"):
         dsh.cursor.execute(f"DELETE FROM {table} WHERE rowid = (SELECT max(rowid) FROM {table})")
+    if interval == "1h":
+        dsh.cursor.execute(f"DELETE FROM rawData_15m_s WHERE openTime >= {nnm.NextOpenTime('1h')}")
 
 
 @pytest.mark.parametrize("name, interval", [("DHL_15m_V", "15m"), ("DHL_1h_Q", "1h"), ("DHL_1h_V", "1h"), (None, "1h")])
