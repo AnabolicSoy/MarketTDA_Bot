@@ -32,6 +32,7 @@ if errorlevel 1 (
 copy /y requirements.txt .venv\installed.txt >nul
 
 :open
+echo Opening the program, it takes some seconds.
 "%PYTHON%" The_Market_Oracle.py
 rem A crash of Python has a negative code, that "errorlevel 1" does not see
 if not "%ERRORLEVEL%"=="0" goto failed
