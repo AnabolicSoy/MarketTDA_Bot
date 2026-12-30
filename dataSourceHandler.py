@@ -33,20 +33,27 @@ UseProgramFolder()
 
 baseAdress = os.getcwd()
 
-def ReadOnlyFolder():
+def ReadOnlyFolder(): # as in Program Files. Not to Documents, in many computers OneDrive sends it to the internet
 
-    return ValueError(f"the program can not write in its folder, move it to another one, such as Documents. It is now in {baseAdress}")
+    return ValueError(f"the program can not write in its folder, move it to another one, such as {os.path.expanduser('~')}. It is now in {baseAdress}")
 
 
 @contextmanager
-def ExplainReadOnlyFolder(): # "unable to open database file" does not say that the folder is the problem, as in Program Files
+def ExplainDatabase(): # the errors of SQLite do not say what to do. Also for a whole function, as a decorator
 
     try:
         yield
-    except sql.OperationalError as error:
-        if getattr(error, 'sqlite_errorcode', 0) & 255 not in (sql.SQLITE_CANTOPEN, sql.SQLITE_READONLY):  # the other bits are details
-            raise
-        raise ReadOnlyFolder() from error
+    except sql.DatabaseError as error:
+
+        code = getattr(error, 'sqlite_errorcode', 0) & 255  # the other bits are details
+
+        if code in (sql.SQLITE_CANTOPEN, sql.SQLITE_READONLY):
+            raise ReadOnlyFolder() from error
+
+        if code in (sql.SQLITE_CORRUPT, sql.SQLITE_NOTADB):
+            raise ValueError(f"{baseAdress}/SQLite/market.db is damaged ({error}), close the program, move it to another folder and import the candles again") from error
+
+        raise
 
 
 try:
@@ -54,7 +61,7 @@ try:
 except PermissionError as error:
     raise ReadOnlyFolder() from error
 
-with ExplainReadOnlyFolder():
+with ExplainDatabase():
     dataBase = sql.connect(baseAdress + '/SQLite/market.db')
 
 cursor = dataBase.cursor()
@@ -251,7 +258,7 @@ def OnlyThisProgram(): # can be used again inside itself
         yield
         return
 
-    with ExplainReadOnlyFolder():
+    with ExplainDatabase():
 
         lock = sql.connect(baseAdress + '/SQLite/market.db-busy', timeout=0, isolation_level=None)
 
@@ -415,6 +422,7 @@ def HasOpenTime(tableName): # False for old tables: openTime missing, or added l
     return any( col[1] == 'openTime' and col[5] == 1 for col in dataBase.execute(f"PRAGMA table_info({tableName})") )
 
 
+@ExplainDatabase()
 def StoredBounds(tableName): # first and last openTime, None if there are no candles with time
 
     if not HasOpenTime(tableName):
@@ -444,6 +452,7 @@ def DeleteIndicators(time_interval, spot_true_futures_false): # inside the trans
 # expectedBounds : StoredBounds of each interval when the download was planned
 # returns False, and writes nothing, if another program changed them since then
 
+@ExplainDatabase()
 def StoreRawData(rowsByInterval, spot_true_futures_false, replace, now=None, expectedBounds={}):
 
     if now is None:
@@ -540,6 +549,7 @@ def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the can
         UpdateRawData(days, time_intervals, spot_true_futures_false)  # UpdateRawData
 
 
+@ExplainDatabase()
 def GetRawDataSummary(time_interval, spot_true_futures_false):
 
     suffix = 's' if spot_true_futures_false else 'f'
@@ -598,6 +608,7 @@ def onRows(): # called between the parts of a table that is read or stored, the 
     pass
 
 
+@ExplainDatabase()
 def InsertRows(tableName,rows): # in the transaction of the caller
 
     for first in range(0, len(rows), ROWS_AT_ONCE):
@@ -610,6 +621,7 @@ def InsertRows(tableName,rows): # in the transaction of the caller
         dataBase.executemany(f"INSERT INTO {tableName} VALUES ({','.join('?' * len(part[0]))})", part)  # InsertRows
 
 
+@ExplainDatabase()
 def ReadRows(query):
 
     reader = dataBase.execute(query)  # its own cursor, what runs between the parts may read too
@@ -668,12 +680,14 @@ def GetDataArray_SQL_AllCols(libraryName):
     return res  # GetDataArray_SQL_AllCols
 
 
+@ExplainDatabase()
 def SetPersistenceMeta_SQL(period,lastUpdateDate,dataCount):
 
     with dataBase:
         cursor.execute(f"UPDATE meta_PDD_{period} SET lastUpdateDate = ?, dataCount = ?",(lastUpdateDate,dataCount))  # SetPersistenceMeta_SQL
 
 
+@ExplainDatabase()
 def DeleteLibrary_SQL(libraryName):
 
     print (" DelData --- start")
@@ -774,15 +788,8 @@ def ExcelDataDebug(array):
     wb.close()  # ExcelDataDebug
 
 
-try:
-    with ExplainReadOnlyFolder():
-        startupSQLiteDataSources()
-
-except sql.OperationalError:  # in use by another program
-    raise
-
-except sql.DatabaseError as error:
-    raise RuntimeError(f"{baseAdress}/SQLite/market.db is damaged ({error}), move it to another folder and import the candles again") from error
+with ExplainDatabase():
+    startupSQLiteDataSources()
 
 
 print(" > initialize Data Source Handler ")

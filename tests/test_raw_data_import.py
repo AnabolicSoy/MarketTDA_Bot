@@ -184,6 +184,45 @@ def test_damaged_database_is_named_at_the_start_and_kept(tmp_path):
     assert path.read_bytes() == b"not a database " * 100
 
 
+def damage(path, table):  # one page of the file is lost, as in a bad disk, and the others are right
+    with closing(sqlite3.connect(path)) as db:
+        page, = db.execute("SELECT rootpage FROM sqlite_master WHERE name = ?", (table,)).fetchone()
+        size, = db.execute("PRAGMA page_size").fetchone()
+    with open(path, "r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(bytes(size))
+
+
+@pytest.fixture
+def damaged(tmp_path, monkeypatch):  # a database that still opens
+    (tmp_path / "SQLite").mkdir()
+    monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))
+    dsh.startupSQLiteDataSources()
+    path = tmp_path / "SQLite" / "market.db"
+    damage(path, "rawData_15m_s")
+    damage(path, "meta_PDD_1d")
+    with closing(sqlite3.connect(path)) as db:
+        monkeypatch.setattr(dsh, "dataBase", db)
+        monkeypatch.setattr(dsh, "cursor", db.cursor())
+        yield
+
+
+@pytest.mark.parametrize("use", [
+    lambda: dsh.GetRawDataSummary("15m", True),  # the window does it before it opens
+    lambda: dsh.StoredBounds("rawData_15m_s"),
+    lambda: dsh.GetDataArray_SQL("rawData_15m_s", "openTime"),
+    lambda: dsh.GetDataArray_SQL_AllCols("rawData_15m_s"),
+    lambda: dsh.AddData2DArray_SQL("rawData_15m_s", candles(1)),
+    lambda: dsh.DeleteLibrary_SQL("rawData_15m_s"),
+    lambda: dsh.StoreRawData({"15m": candles(1)}, True, True),
+    lambda: dsh.SetPersistenceMeta_SQL("1d", "01-01-2026", 0),
+], ids=["summary", "bounds", "columns", "table", "add", "delete", "import", "meta"])
+def test_damage_in_the_middle_of_the_database_is_explained(damaged, use):
+    # SQLite only says "database disk image is malformed", and then the window does not open or a button does nothing
+    with pytest.raises(ValueError, match=r"market\.db is damaged .*move it to another folder and import the candles again"):
+        use()
+
+
 def test_database_in_use_by_another_program_is_not_called_damaged(tmp_path):
     # The advice for a damaged one is to move it away: here it would lose good candles
     (tmp_path / "SQLite").mkdir()
@@ -581,9 +620,11 @@ def test_a_broken_disk_is_not_called_another_window(monkeypatch):
 
 def test_folder_that_can_not_be_written_is_explained(tmp_path, monkeypatch):
     monkeypatch.setattr(dsh, "baseAdress", str(tmp_path))  # without the folder SQLite, the same error as without permission
-    with pytest.raises(ValueError, match="can not write in its folder, move it to another one"):
+    with pytest.raises(ValueError, match="can not write in its folder, move it to another one") as error:
         with dsh.OnlyThisProgram():
             pytest.fail("without the lock another window could write too")
+    # not Documents nor the Desktop: OneDrive has them in many computers, and would send the database again after each update
+    assert f"such as {os.path.expanduser('~')}. " in str(error.value)
 
 
 @pytest.mark.parametrize("folder", [True, False])
