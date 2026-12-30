@@ -63,6 +63,17 @@ def test_double_click_says_what_to_do_when_the_python_of_the_folder_is_gone(tmp_
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+@pytest.mark.parametrize("code, installed", [(0, True), (1, False)])
+def test_double_click_installs_the_packages_until_it_works_once(tmp_path, code, installed):
+    venv.create(tmp_path / ".venv")
+    pip = tmp_path / ".venv/Lib/site-packages/pip"
+    pip.mkdir()
+    (pip / "__main__.py").write_text(f"raise SystemExit({code})")
+    run_starter(tmp_path)  # there is no program to open
+    assert (tmp_path / ".venv/installed.txt").exists() == installed
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 def test_second_double_click_during_the_installation_says_to_wait(tmp_path):
     venv.create(tmp_path / ".venv")  # pip is not there yet, as in the first seconds of the other window
     assert "If another window is installing them, wait for it" in run_starter(tmp_path)

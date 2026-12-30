@@ -841,6 +841,16 @@ def test_next_day_uses_each_mean_with_its_weight():
     assert nnm.PredictNextDay() == pytest.approx(100 + expected)
 
 
+def test_next_day_is_plausible_at_every_hour_of_the_week():
+    """A wrong digit in a weight would be seen: hours of 0.6% make days of about 3%."""
+    predictions = []
+    for hours in range(168, 2 * 168):
+        rising_candles([0.6] * hours)
+        predictions.append(nnm.PredictNextDay() - 100)
+    assert 1.2 < min(predictions) and max(predictions) < 4.5
+    assert max(abs(x - y) for x, y in zip(predictions, predictions[1:])) < 0.3  # it changes little from one hour to the next
+
+
 def test_next_day_needs_a_week():
     rising_candles([0.5] * 167)
     assert nnm.PredictNextDay() is None
