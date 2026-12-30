@@ -26,6 +26,13 @@ def models_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(nnm, "fileAdress", str(tmp_path) + "/NN/")
 
 
+@pytest.fixture
+def short_training(monkeypatch):
+    """One cycle instead of up to 200, for the tests where it does not matter what the network learns."""
+    train = nnm.TrainModel
+    monkeypatch.setattr(nnm, "TrainModel", lambda name, maxCycles, batchSize, patience: train(name, 1, 32, 5))
+
+
 def fill(table, rows):
     dsh.DeleteLibrary_SQL(table)
     dsh.AddData2DArray_SQL(table, [list(row) for row in rows])
@@ -261,10 +268,8 @@ def test_training_does_not_see_the_test_part():
     assert weights[0].tolist() == weights[1].tolist()
 
 
-def test_missing_model_is_trained_the_same_way_every_time(monkeypatch):
+def test_missing_model_is_trained_the_same_way_every_time(monkeypatch, short_training):
     fill_processed(predictable_candles(100))
-    train_model = nnm.TrainModel
-    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
     monkeypatch.setattr(nnm, "minimumDays", 0)
     for name in ("first", "second"):
         nnm.TrainMissingModel(name, "1h", ["P0"], 0, "DP")
@@ -289,7 +294,7 @@ def test_only_a_model_without_its_training_is_trained(before, monkeypatch):
 
 
 @pytest.mark.parametrize("stopped", ["Output_Data", "Input_Data", "Current_Data", "modelData", "trained modelData", "normalization"])
-def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stopped, monkeypatch):
+def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stopped, monkeypatch, short_training):
     """Closed in the middle of any file, the program leaves half of it. The next run has to end with a trained model."""
     import keras
     fill_processed(predictable_candles(100))
@@ -310,8 +315,6 @@ def test_model_stopped_while_a_file_was_written_is_finished_by_the_next_run(stop
             raise KeyboardInterrupt
         return write
 
-    train_model = nnm.TrainModel
-    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))  # the length does not matter here
     train = lambda: nnm.TrainMissingModel("m", "1h", ["P0"], 0, "DP")
     with monkeypatch.context() as patch:
         patch.setattr(np, "save", stop_at(np.save, 0))
@@ -547,7 +550,7 @@ def test_model_without_its_description_must_be_deleted_first(tmp_path, left):
         nnm.ReadMetaData("m")
 
 
-def test_model_of_the_project_without_its_normalization_says_what_to_do(monkeypatch, capsys):
+def test_model_of_the_project_without_its_normalization_says_what_to_do(monkeypatch, capsys, short_training):
     """It comes without the sample arrays, so it can not be trained again as an interrupted one."""
     monkeypatch.setattr(nnm, "minimumDays", 1)
     fill_processed(predictable_candles())
@@ -570,9 +573,9 @@ def test_model_of_the_project_without_its_normalization_says_what_to_do(monkeypa
                                            ("Current_Data", b"\x93NUMPY"), ("Formula_Data", b"")])
 def test_missing_or_damaged_samples_do_not_stop_the_next_models(capsys, file, content):
     ranges_by_hour(300)
-    for name in ("m", "next"):
-        create(name, types=("V", "T"), outputs=("DHL",))
-        nnm.TrainModel(name, 1, 32, 5)
+    create(types=("V", "T"), outputs=("DHL",))
+    nnm.TrainModel("m", 1, 32, 5)
+    shutil.copytree("NN/m", "NN/next")
     os.remove(f"NN/m/{file}.npy")
     if content is not None:
         with open(f"NN/m/{file}.npy", "wb") as f:
@@ -1066,11 +1069,9 @@ def test_report_without_the_sample_arrays_still_predicts(capsys):
     assert lines[-1][:3] == ["m", ":", "DP"]
 
 
-def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch):
+def test_model_that_fails_does_not_stop_the_next_ones(capsys, monkeypatch, short_training):
     # As with an import of 1h only: the 15m candles are missing, and the reason is shown in the place of that model
     fill_processed(predictable_candles(100))
-    train_model = nnm.TrainModel
-    monkeypatch.setattr(nnm, "TrainModel", lambda name, *settings: train_model(name, 1, 32, 5))
     monkeypatch.setattr(nnm, "minimumDays", 0)
     for table in ("rawData_15m_s", "proc_Ord0_Data_15m_s"):
         dsh.DeleteLibrary_SQL(table)
