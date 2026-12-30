@@ -302,8 +302,9 @@ def test_candles_without_open_time_say_what_to_do(binance):
     dsh.dataBase.commit()
     with pytest.raises(ValueError, match='1h candles are from an older version.*"Update and Predict"'):
         dsh.GetDataArray_SQL("rawData_1h_s", "openTime,high,low")
-    with pytest.raises(sqlite3.OperationalError, match="no such column: wrong"):  # any other error stays as it is
-        dsh.GetDataArray_SQL("rawData_1d_s", "wrong")
+    for table, columns in [("rawData_1h_s", "wrong"), ("rawData_1d_s", "openTime,wrong"), ("proc_Ord0_Data_1h_s", "openTime")]:
+        with pytest.raises(sqlite3.OperationalError, match="no such column"):  # any other error stays as it is
+            dsh.GetDataArray_SQL(table, columns)
 
 
 def test_last_candle_is_stored_with_all_its_trades(binance, monkeypatch):
