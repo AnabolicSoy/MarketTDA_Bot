@@ -984,7 +984,7 @@ def test_report_without_the_sample_arrays_still_predicts(capsys):
     for name in ("Input", "Output", "Current"):
         os.remove(f"NN/m/{name}_Data.npy")
     lines = report(capsys)
-    assert "m can not be evaluated".split() in [line[:5] for line in lines]
+    assert "m : its error is not shown,".split() in [line[:7] for line in lines]
     assert lines[-1][:3] == ["m", ":", "DP"]
 
 

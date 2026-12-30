@@ -801,7 +801,7 @@ def ReportModel(name):
             print( f"    {method:<10}{mae:>8}{direction:>8}" )
 
     else:
-        print(name, "can not be evaluated without its sample arrays, delete NN/" + str(name) + " and run again to train it with the current data")
+        print(name, ": its error is not shown, only a model trained on this computer has the samples for it")     ## no advice to train it again , with few days it gets worse
 
     prediction = ' , '.join( f"{key} {value:.3f}" for key,value in PredictNextCandle(name).items() )
 
