@@ -56,7 +56,7 @@ The models that come with the project used 1000 days of candles. Trained again w
 than a simple formula, so import 1000 days before training one again.
 
 If the window says that the folder of a model must be deleted, `git restore NN/DHL_1h_Q` (with the name of that model)
-brings back the one that came with the project, without training.
+brings back the one that came with the project, without training. If the project came in a ZIP, copy that folder from it again.
 
 The forward test needs the code as it was when its plan was fixed. This puts that code in a folder of its own, without
 touching this one:
@@ -64,6 +64,8 @@ touching this one:
     git worktree add ../forward-test forward-test-plan
     cd ../forward-test
     python forwardTestModule.py
+
+Without git, download on GitHub the ZIP of the tag `forward-test-plan` and run the last command in its folder.
 
 After the double click on `start.bat`, the packages are in the first folder. The last command is then
 `..\MarketTDA_Bot\.venv\Scripts\python forwardTestModule.py`, with the name of that folder.
