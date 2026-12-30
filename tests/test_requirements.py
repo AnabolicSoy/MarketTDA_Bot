@@ -41,7 +41,9 @@ def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
     for code, expected in [(0, 0), (1, 1), (-1073741819, 1)]:  # the last one is a crash of Python itself
         (tmp_path / "The_Market_Oracle.py").write_text(f"import os; os._exit({code})")
         run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-        assert (run.returncode, bool(run.stdout)) == (expected, expected == 1), code  # "Press any key", only after a failure
+        opening, _, after = run.stdout.partition(b"some seconds.")
+        assert b"Opening the program" in opening
+        assert (run.returncode, bool(after.strip())) == (expected, expected == 1), code  # "Press any key", only after a failure
 
 
 def run_starter(folder):
