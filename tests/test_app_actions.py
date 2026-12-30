@@ -574,7 +574,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     for interval in ("1h", "15m", "1d"):  # the longest texts
         program["ShowPrediction"](interval, 1_767_571_200_000, program["RangeText"](112.34), "123456 to 134567 (80%)", "+12.34 % (not reliable)")
     root.update_idletasks()  # the labels get the size of the new texts
-    assert box(program["lb_news"])[0] + box(program["lb_news"])[2] < 1440  # all of it can be read
+    assert box(program["lb_news"])[0] + box(program["lb_news"])[2] < 1400  # all of it can be read, also where the letters are a little wider
     for interval, note in (("1h", 1), ("15m", 0), ("1d", 0)):  # the lines of a frame fit in it and do not cover each other
         lines = program["lb_prediction"][interval][:5 - 1 if note else None]
         scale = oracle.uih.ctk.ScalingTracker.get_widget_scaling(lines[0])
@@ -861,7 +861,7 @@ def test_the_window_warns_of_the_news_of_the_next_24_hours(oracle, monkeypatch, 
     oracle.lb_news.text = "old"
     oracle.KeepCandlesCurrent()
     assert oracle.lb_news.text.split(" : ")[0].strip() == expected
-    assert ("1.5 to 3 times" in oracle.lb_news.text) == ("limits" in oracle.lb_news.text) == bool(expected)
+    assert ("limits of that candle often fail" in oracle.lb_news.text) == bool(expected)
 
 
 START = 1_767_571_200  # 05/01/2026 00:00 UTC, in seconds

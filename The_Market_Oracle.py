@@ -440,8 +440,7 @@ def NewsText(now): # now : in seconds. The first news of the next 24 hours , unt
 
     for time,name in newsNames.items():
         if now < time - time%3600 + 3600 and time - now <= 24*3600:
-            return ( f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the limits of that candle often fail, its range is usually 1.5 to 3 times the predicted one in 1h, "
-                      "2.5 to 4.5 times in 15m " )
+            return f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the limits of that candle often fail, its range is usually 1.5 to 4.5 times the predicted one "
 
     return ""
 
