@@ -576,6 +576,16 @@ def test_range_of_the_next_24_hours_is_not_below_what_already_happened(oracle, m
     assert prediction_texts(oracle, "1d")[1] == f" Range : {expected} "
 
 
+def test_few_days_are_explained_also_when_the_hour_is_running(oracle, monkeypatch):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: None)
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["100", "101", "100", "101", "1", 1, "1", last_open + HOUR]])
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[1] == " Range : needs 7 days of candles "
+
+
 def test_next_24_hours_are_over_only_after_24_hours(oracle, monkeypatch):
     store_1h_candles(oracle, int(time.time() * 1000) // HOUR * HOUR - 23 * HOUR)
     fake_predictions(oracle, monkeypatch, 101, 100)
