@@ -10,10 +10,15 @@ py -3.13 -m venv .venv 2>nul
 if not errorlevel 1 goto packages
 py -3.12 -m venv .venv 2>nul
 if not errorlevel 1 goto packages
-echo Python 3.13 or 3.12 was not found. Install one of them from python.org and open this file again.
+echo The folder .venv could not be created. Install Python 3.13 or 3.12 from python.org, or move this folder to one where you can write, and open this file again.
 goto failed
 
 :packages
+"%PYTHON%" -c "" >nul 2>&1
+if errorlevel 1 (
+    echo The Python that .venv uses does not start, it may have been uninstalled. Delete the folder .venv and open this file again.
+    goto failed
+)
 rem The copy says which packages were installed: an installation that stopped half-way is done again, and so is an old one
 fc /b requirements.txt .venv\installed.txt >nul 2>&1
 if not errorlevel 1 goto open

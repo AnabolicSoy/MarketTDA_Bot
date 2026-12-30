@@ -42,3 +42,25 @@ def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
         (tmp_path / "The_Market_Oracle.py").write_text(f"import os; os._exit({code})")
         run = subprocess.run(["cmd", "/d", "/c", str(tmp_path / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         assert (run.returncode, bool(run.stdout)) == (expected, expected == 1), code  # "Press any key", only after a failure
+
+
+def run_starter(folder):
+    shutil.copy(ROOT / "requirements.txt", folder)
+    shutil.copy(ROOT / "start.bat", folder)
+    run = subprocess.run(["cmd", "/d", "/c", str(folder / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=60)
+    assert run.returncode == 1
+    return run.stdout
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_double_click_says_what_to_do_when_the_python_of_the_folder_is_gone(tmp_path):
+    venv.create(tmp_path / ".venv")
+    settings = tmp_path / ".venv/pyvenv.cfg"
+    settings.write_text(re.sub(r"(home|executable) = .*", r"\1 = C:\\no python here", settings.read_text()))
+    assert "Delete the folder .venv" in run_starter(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
+def test_double_click_does_not_only_blame_python_when_the_folder_can_not_be_written(tmp_path):
+    (tmp_path / ".venv").write_text("")  # the folder can not be created, as in one where nobody can write
+    assert "move this folder to one where you can write" in run_starter(tmp_path)
