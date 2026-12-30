@@ -581,9 +581,10 @@ def test_chart_that_can_not_be_written_is_explained(tmp_path):
     path.chmod(0o444)  # refused with the same error as a file open in another program
     run = {"netReturn": 0.1, "equity": np.ones(3), "bandAt": np.array([0, 2]), "randomBand": np.ones((2, 2))}
     result = {"runs": [run], "dates": np.arange(3).astype("datetime64[D]"), "buyAndHold": {"netReturn": 0.3, "equity": np.ones(3)}}
+    before = bt.plt.get_fignums()  # other tests leave theirs open
     with pytest.raises(SystemExit, match="The chart was not saved, .*x.png is open in another program"):
         bt.saveChart(result, bt.Settings(), path)
-    assert bt.plt.get_fignums() == []
+    assert bt.plt.get_fignums() == before
 
 
 @pytest.mark.filterwarnings("error::RuntimeWarning")
