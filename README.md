@@ -37,9 +37,9 @@ and not yet with 3.15. Run every command from the project folder.
 
 ## The window
 
-"Update and Predict" does everything: it downloads the BTCUSDT candles that are missing, computes the indicators
-and shows the predictions. It goes back as many days as the list "days to download" says, 50 at first. A number can also be
-written there.
+"Update and Predict", the green button, does everything: it downloads the BTCUSDT candles that are missing, computes the
+indicators and shows the predictions. It goes back as many days as the list "days to download" says, 50 at first. A number
+can also be written there.
 
 With "Keep predictions updated" the window does the same by itself when a candle ends, as long as it is open. If that fails,
 it says so below the option and tries again.

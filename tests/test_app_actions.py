@@ -628,6 +628,8 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         "Debug 2": "DebugFunc_2",
         "Debug 3": "DebugFunc_3",
     }
+    usual = buttons["Debug 1"].cget("fg_color")
+    assert [text for text, button in buttons.items() if button.cget("fg_color") != usual] == ["Update and Predict"]  # the one to press first
 
     states = []
     program["rootUI"].update = lambda: states.append({button.cget("state") for button in buttons.values()})  # the real one shows the window

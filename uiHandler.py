@@ -82,7 +82,8 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
     btn_ProcessRawData= ctk.CTkButton(root,text = "Print Processed Data",command = _printProcData, width = 160, height = 32)
     btn_ProcessRawData.place(relx = 0.25, rely = 0.15)
 
-    btn_UpdateAndPredict = ctk.CTkButton(root,text = "Update and Predict",command = _updateAndPredict, width = 160, height = 32)
+    btn_UpdateAndPredict = ctk.CTkButton(root,text = "Update and Predict",command = _updateAndPredict, width = 160, height = 32 ,
+                                         fg_color = "#1B6E3C" , hover_color = "#145430")   # green, it does everything and is the one to press first
     btn_UpdateAndPredict.place(relx = 0.25, rely = 0.2)
 
     btn_PastPredictions = ctk.CTkButton(root,text = "Past Predictions",command = _pastPredictions, width = 160, height = 32)
