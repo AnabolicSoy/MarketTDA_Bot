@@ -69,7 +69,8 @@ When it leaves them, it goes up about as often as down.
 The predictions do not know the calendar of the news: in the candle with the US inflation or jobs figures (8:30 in New York)
 or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one in 1h, and 2.5 to 4.5 times in 15m.
 In the hour of the 40 decisions of the Fed from 2022 to 2026, the price stayed between its two limits only twice.
-The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year).
+The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year;
+in a year without dates the window says that they are missing).
 
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 

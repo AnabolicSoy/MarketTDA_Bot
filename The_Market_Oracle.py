@@ -442,6 +442,10 @@ def NewsText(now): # now : in seconds. The first news of the next 24 hours , unt
         if now < time - time%3600 + 3600 and time - now <= 24*3600:
             return f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the limits of that candle often fail, its range is usually 1.5 to 4.5 times the predicted one "
 
+    year = datetime.fromtimestamp(now,timezone.utc).year
+    if year > datetime.fromtimestamp(max(newsNames),timezone.utc).year: # without this it would look as if there were none
+        return f" The dates of the US news of {year} are missing in the program : it can not warn of them "
+
     return ""
 
 

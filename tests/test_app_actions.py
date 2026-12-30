@@ -849,7 +849,7 @@ def test_the_news_are_at_the_hours_when_the_us_publishes_them(oracle):
     ("2027-06-09 19:00", "US inflation figures at 12:30 UTC"),
     ("2027-06-10 12:59", "US inflation figures at 12:30 UTC"),
     ("2027-06-10 13:00", ""),
-    ("2028-01-12 13:00", ""),                               # after the last known one
+    ("2027-12-31 23:59", ""),                               # after the last known one
 ])
 def test_the_window_warns_of_the_news_of_the_next_24_hours(oracle, monkeypatch, now, expected):
     """The ranges of these candles are far above the predicted ones, the models do not know the calendar."""
@@ -864,6 +864,13 @@ def test_the_window_warns_of_the_news_of_the_next_24_hours(oracle, monkeypatch, 
     oracle.KeepCandlesCurrent()
     assert oracle.lb_news.text.split(" : ")[0].strip() == expected
     assert ("limits of that candle often fail" in oracle.lb_news.text) == bool(expected)
+
+
+def test_the_window_says_that_it_does_not_know_the_news_of_a_new_year(oracle):
+    """Without the warning somebody could believe that there are no news."""
+    last = datetime.fromtimestamp(max(oracle.newsNames), timezone.utc).year
+    assert oracle.NewsText(datetime(last, 12, 31, 23, 59, tzinfo=timezone.utc).timestamp()) == ""
+    assert f"US news of {last + 1}" in oracle.NewsText(datetime(last + 1, 1, 1, tzinfo=timezone.utc).timestamp())
 
 
 START = 1_767_571_200  # 05/01/2026 00:00 UTC, in seconds
