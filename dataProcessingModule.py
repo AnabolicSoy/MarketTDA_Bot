@@ -78,12 +78,44 @@ def TangentDeltaModel(quantity_1lower,interval_1lower,quantity_2higher,interval_
 def MovingAverage(array,interval): # NaN until there are interval values
 
     interval = int(interval)
-    values = [ float(value) for value in array ]
+    values = np.array(array,dtype = float)
+
+    sums = exactWindowSums(values,interval)
+
+    if sums is not None:
+        return [np.nan] * min(interval-1,len(values)) + (sums / interval).tolist()
+
+    values = values.tolist()
 
     # fsum: the same values give exactly the same average in any order, so rounding does not
     # turn an average that did not move into a tiny change (and a huge ratio later)
     return [ np.nan if x < interval-1 else math.fsum(values[x-interval+1:x+1]) / interval
              for x in range(len(values)) ] # Moving Average (array,interval):
+
+def exactWindowSums(values,interval): # the same as fsum of every interval values, much faster, or None if they do not fit
+
+    missing = np.isnan(values)
+    known = np.where(missing,0,values)
+    sizes = np.abs(known[known != 0])
+
+    if len(values) < interval or len(sizes) == 0 or np.isinf(sizes).any():
+        return None
+
+    # as whole numbers of the smallest step between two of them, the sums have no rounding
+    # values of similar size fit in 64 bits, as the ranges, but not the volumes
+    shift = 53 - int(np.frexp(sizes.min())[1])
+
+    if np.frexp(sizes.max())[1] + shift + interval.bit_length() > 63:
+        return None
+
+    def windowSums(numbers): # the total may pass the 64 bits and start again, the difference of two totals is still right
+
+        totals = np.concatenate(( [0] , np.cumsum(numbers,dtype = np.int64) ))
+        return totals[interval:] - totals[:-interval]
+
+    sums = np.ldexp( windowSums(np.ldexp(known,shift).astype(np.int64)).astype(float) , -shift )
+
+    return np.where( windowSums(missing) > 0 , np.nan , sums ) # exactWindowSums
 
 def EuclidianDistance(array1,array2):
     dimensions = len(array1)

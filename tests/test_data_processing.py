@@ -130,6 +130,26 @@ def test_moving_average_needs_a_full_window():
     assert dpm.MovingAverage([1, 2, 3, 4, 5], 3) == pytest.approx(expected, nan_ok=True)
 
 
+@pytest.mark.parametrize("fits, values", [
+    (True, 100 + np.random.default_rng(0).random(500) * 40),   # as the ranges
+    (True, np.random.default_rng(1).random(500) - 0.5 + np.tile([2, -2], 250)),   # both signs
+    (False, 10.0 ** np.random.default_rng(2).integers(-9, 9, 500) / 3),   # as the volumes
+    (True, np.where(np.random.default_rng(3).random(500) < 0.02, np.nan, 100 + np.random.default_rng(4).random(500))),
+    (False, np.append(100 + np.random.default_rng(5).random(500) * 40, 0.01)),   # a few bits too many
+    (False, np.array([1.0, np.inf, 2, 3, 4, 5, 6, 7, 8, 9])),
+])
+def test_moving_average_is_the_exact_sum_also_when_it_is_fast(fits, values):
+    for interval in (1, 3, 8):
+        assert (dpm.exactWindowSums(values, interval) is not None) == fits
+        expected = [np.nan if x < interval - 1 else math.fsum(values[x - interval + 1:x + 1]) / interval for x in range(len(values))]
+        np.testing.assert_array_equal(dpm.MovingAverage(values, interval), expected)  # not only close
+
+
+def test_fast_sums_are_right_when_the_total_passes_64_bits():
+    values = np.full(5000, 127.3)
+    assert set(dpm.exactWindowSums(values, 100)) == {math.fsum(values[:100])}
+
+
 def test_moving_average_with_fewer_values_than_the_interval():
     assert dpm.MovingAverage([1, 2], 3) == pytest.approx([np.nan, np.nan], nan_ok=True)
 
