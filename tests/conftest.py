@@ -101,12 +101,13 @@ def oracle(monkeypatch):
 
     assert os.path.samefile(dsh.baseAdress, _workdir), "tests must not use the real database"
     tables = dsh.cursor.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-    for (table,) in tables:
-        if "meta" not in table:
-            dsh.DeleteLibrary_SQL(table)
-    dsh.AddData2DArray_SQL("rawData_1d_s", make_candles(60, 86_400_000, 1))
-    dsh.AddData2DArray_SQL("rawData_1h_s", make_candles(60, 3_600_000, 2))
-    dsh.AddData2DArray_SQL("rawData_15m_s", make_candles(240, 900_000, 3))
+    with dsh.dataBase:  # all at once: SQLite waits for the disk at the end of each transaction
+        for (table,) in tables:
+            if "meta" not in table:
+                dsh.cursor.execute(f"DELETE FROM {table}")
+        dsh.InsertRows("rawData_1d_s", make_candles(60, 86_400_000, 1))
+        dsh.InsertRows("rawData_1h_s", make_candles(60, 3_600_000, 2))
+        dsh.InsertRows("rawData_15m_s", make_candles(240, 900_000, 3))
     # The window and its labels only exist when the app runs as a script
     monkeypatch.setattr(app, "rootUI", FakeWindow(), raising=False)
     monkeypatch.setattr(app.uih.ctk, "CTkButton", FakeButton)
