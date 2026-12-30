@@ -441,7 +441,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
     assert program["dropdown_TimeInterval"].get() == "all"
     assert program["dropdown_TimeInterval"].cget("state") == "readonly"  # an interval typed by hand would not exist
-    assert program["SelectedDays"]() == 50
+    assert program["SelectedDays"]() == 300  # with 50 the next 24 hours are predicted worse
 
     root = program["rootUI"]
     assert root.title() == "Market Oracle"
@@ -805,7 +805,7 @@ def test_error_of_another_model_is_not_hidden_by_the_one_without_15m_candles(ora
 
 
 def test_next_24_hours_are_predicted_from_50_days(oracle, project_models):
-    store_1h_candles(oracle, 1_767_571_200_000, 50 * 24)  # as after importing "50 days", the first choice in the window
+    store_1h_candles(oracle, 1_767_571_200_000, 50 * 24)  # as after importing "50 days", the shortest choice in the window
     oracle.dsh.DeleteLibrary_SQL("rawData_1d_s")  # the daily candles are not used
     oracle.ProcessAllData()
     oracle.PredictCandle()

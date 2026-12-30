@@ -20,7 +20,8 @@ Run every command from the project folder.
 
 "Update and Predict" does everything: it downloads the BTCUSDT candles that are missing, computes the indicators
 and shows the predictions. The data is public, so no account or key is needed. The program never sends orders.
-It goes back as many days as the list "days to download" says, 50 at first. A number can also be written there.
+It goes back as many days as the list "days to download" says, 300 at first. A number can also be written there.
+With only 50 days, the prediction of the next 24 hours has an error about 10% larger. The other two do not change.
 
 The other buttons do one step at a time:
 
