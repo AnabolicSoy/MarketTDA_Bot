@@ -1385,6 +1385,12 @@ def test_past_predictions_are_compared_with_what_happened(oracle, monkeypatch):
     assert (heights.min(), heights.max()) == pytest.approx((0.55, 3.8))
 
 
+def test_past_predictions_without_15m_candles_use_the_same_model_as_the_window(oracle, monkeypatch):
+    past = {"DHL_1h_V": past_ranges((1, 1)), None: past_ranges((1, 9))}
+    monkeypatch.setattr(oracle.nnm, "PastRanges", lambda model: past.get(model, np.empty((0, 3))))
+    assert [ax.get_title().split(" : ")[0] for ax in show_past(oracle, monkeypatch).axes] == ["next 1h candle, simpler model", "next 24 hours"]
+
+
 def test_past_predictions_leave_the_current_ones_in_the_window(oracle, monkeypatch):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()

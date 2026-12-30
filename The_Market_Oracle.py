@@ -564,6 +564,9 @@ def ShowPastPredictions(): # the ones that the program would have made before ea
             if HasCandles(candles):
                 past[title] = nnm.PastRanges(model)[-1000:]
 
+                if len(past[title]) == 0 and model == 'DHL_1h_Q': # too few 15m candles , the current prediction uses the other model too
+                    past[title + ", simpler model"] = nnm.PastRanges('DHL_1h_V')[-1000:]
+
         InBackground(import_module,KeepAlive)("matplotlib.pyplot")   # the first time in a computer it looks at all the fonts
 
     past = { title : rows for title,rows in past.items() if len(rows) > 0 }
