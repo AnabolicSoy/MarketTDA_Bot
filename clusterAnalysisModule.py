@@ -32,6 +32,7 @@ class DataNotReady(ValueError): # its message says what is missing
     pass
 
 
+@dsh.ExplainDatabase()
 def CheckData(interval): # one row per candle in every table, or the clusters would get the price changes of other candles
 
     raw = 'rawData_' + interval + '_s'

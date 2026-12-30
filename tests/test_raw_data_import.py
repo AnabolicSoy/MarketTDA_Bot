@@ -8,6 +8,7 @@ from contextlib import closing
 
 import pytest
 
+import clusterAnalysisModule as cam
 import dataSourceHandler as dsh
 
 MINUTE = 60_000
@@ -216,7 +217,8 @@ def damaged(tmp_path, monkeypatch):  # a database that still opens
     lambda: dsh.DeleteLibrary_SQL("rawData_15m_s"),
     lambda: dsh.StoreRawData({"15m": candles(1)}, True, True),
     lambda: dsh.SetPersistenceMeta_SQL("1d", "01-01-2026", 0),
-], ids=["summary", "bounds", "columns", "table", "add", "delete", "import", "meta"])
+    lambda: cam.CheckData("15m"),
+], ids=["summary", "bounds", "columns", "table", "add", "delete", "import", "meta", "clusters"])
 def test_damage_in_the_middle_of_the_database_is_explained(damaged, use):
     # SQLite only says "database disk image is malformed", and then the window does not open or a button does nothing
     with pytest.raises(ValueError, match=r"market\.db is damaged .*move it to another folder and import the candles again"):
