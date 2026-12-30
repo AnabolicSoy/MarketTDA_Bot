@@ -1,11 +1,11 @@
 @echo off
-rem Opens the program with a double click. The first time it also installs the packages in .venv
+rem Opens the program with a double click. The first time it also installs the packages of the window in .venv
 
 cd /d "%~dp0"
 set "PYTHON=.venv\Scripts\python.exe"
 
 rem Inside a ZIP, Windows takes out only the file that is opened
-if not exist requirements.txt (
+if not exist requirements-window.txt (
     echo The other files of the program are not here. If this is inside a ZIP, extract all of it first and open the file in the new folder.
     goto failed
 )
@@ -28,14 +28,14 @@ if errorlevel 1 (
     goto failed
 )
 rem The copy says which packages were installed: an installation that stopped half-way is done again, and so is an old one
-fc /b requirements.txt .venv\installed.txt >nul 2>&1
+fc /b requirements-window.txt .venv\installed.txt >nul 2>&1
 if not errorlevel 1 goto open
-"%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements.txt
+"%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements-window.txt
 if errorlevel 1 (
     echo The packages could not be installed. If another window is installing them, wait for it. Otherwise check the connection and open this file again. If it still fails, delete the folder .venv first.
     goto failed
 )
-copy /y requirements.txt .venv\installed.txt >nul
+copy /y requirements-window.txt .venv\installed.txt >nul
 
 :open
 echo Opening the program, it takes some seconds.

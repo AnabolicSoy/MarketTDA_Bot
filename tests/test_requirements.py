@@ -20,10 +20,14 @@ def imported_packages(path):
             yield node.module.split(".")[0]
 
 
+def packages(file):
+    lines = (ROOT / file).read_text(encoding="utf-8").splitlines()
+    return {re.split("[=<>]", line)[0].strip().lower() for line in lines if not line.startswith("-r")}
+
+
 def test_every_imported_package_is_in_the_requirements():
     # A package that only comes with another one is gone when that one stops needing it
-    lines = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-    required = {re.split("[=<>]", line)[0].strip().lower() for line in lines}
+    required = packages("requirements.txt") | packages("requirements-window.txt")
     programs = list(ROOT.glob("*.py"))
     own = {path.stem for path in programs}
     names = {name for path in programs for name in imported_packages(path)} - own - sys.stdlib_module_names
@@ -32,10 +36,19 @@ def test_every_imported_package_is_in_the_requirements():
     assert "numpy" in names and missing == set()
 
 
+def test_the_window_starts_without_the_packages_of_the_training():
+    """start.bat does not install them, they are three quarters of the size."""
+    assert "-r requirements-window.txt" in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    assert packages("requirements.txt") == {"keras", "tensorflow"}
+    block = "import sys; sys.modules.update(keras=None, tensorflow=None); import The_Market_Oracle"  # importing them fails
+    run = subprocess.run([sys.executable, "-c", block], cwd=ROOT, capture_output=True, errors="replace", timeout=100)
+    assert run.returncode == 0, run.stderr
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="start.bat is for Windows")
 def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
     venv.create(tmp_path / ".venv")
-    for name in ("requirements.txt", ".venv/installed.txt"):  # nothing to install
+    for name in ("requirements-window.txt", ".venv/installed.txt"):  # nothing to install
         (tmp_path / name).write_text("")
     shutil.copy(ROOT / "start.bat", tmp_path)
     for code, expected in [(0, 0), (1, 1), (-1073741819, 1)]:  # the last one is a crash of Python itself
@@ -47,7 +60,7 @@ def test_double_click_keeps_the_window_open_after_any_failure(tmp_path):
 
 
 def run_starter(folder):
-    shutil.copy(ROOT / "requirements.txt", folder)
+    shutil.copy(ROOT / "requirements-window.txt", folder)
     shutil.copy(ROOT / "start.bat", folder)
     run = subprocess.run(["cmd", "/d", "/c", str(folder / "start.bat")], stdin=subprocess.DEVNULL, capture_output=True, errors="replace", timeout=60)
     assert run.returncode == 1

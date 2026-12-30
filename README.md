@@ -18,8 +18,9 @@ Run every command from the project folder.
     pip install -r requirements.txt
     python The_Market_Oracle.py
 
-On Windows a double click on `start.bat` does both. The first time it takes some minutes, it puts the packages in `.venv`.
+On Windows a double click on `start.bat` does both. The first time it takes some minutes, it puts the packages of the window in `.venv`.
 In the other commands of this page, write then `.venv\Scripts\python` and `.venv\Scripts\pip` in place of `python` and `pip`.
+Training, the backtest, the forward test and the tests need more packages: `.venv\Scripts\pip install -r requirements.txt`.
 
 "Update and Predict" does everything: it downloads the BTCUSDT candles that are missing, computes the indicators
 and shows the predictions. The data is public, so no account or key is needed. The program never sends orders.
@@ -67,7 +68,7 @@ touching this one:
 
 Without git, download on GitHub the ZIP of the tag `forward-test-plan` and run the last command in its folder.
 
-After the double click on `start.bat`, the packages are in the first folder. The last command is then
+After the double click on `start.bat`, install all the packages in the first folder, as above. The last command is then
 `..\MarketTDA_Bot\.venv\Scripts\python forwardTestModule.py`, with the name of that folder.
 
 That code does not try a failed download again, it stops with a long error. Run it again then: the period is fixed, so
