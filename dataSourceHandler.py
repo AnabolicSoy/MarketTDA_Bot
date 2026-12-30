@@ -33,9 +33,29 @@ UseProgramFolder()
 
 baseAdress = os.getcwd()
 
-os.makedirs(baseAdress + '/SQLite', exist_ok=True)  # the database is not in git
+def ReadOnlyFolder():
 
-dataBase = sql.connect(baseAdress + '/SQLite/market.db')
+    return ValueError(f"the program can not write in its folder, move it to another one, such as Documents. It is now in {baseAdress}")
+
+
+@contextmanager
+def ExplainReadOnlyFolder(): # "unable to open database file" does not say that the folder is the problem, as in Program Files
+
+    try:
+        yield
+    except sql.OperationalError as error:
+        if getattr(error, 'sqlite_errorcode', 0) & 255 not in (sql.SQLITE_CANTOPEN, sql.SQLITE_READONLY):  # the other bits are details
+            raise
+        raise ReadOnlyFolder() from error
+
+
+try:
+    os.makedirs(baseAdress + '/SQLite', exist_ok=True)  # the database is not in git
+except PermissionError as error:
+    raise ReadOnlyFolder() from error
+
+with ExplainReadOnlyFolder():
+    dataBase = sql.connect(baseAdress + '/SQLite/market.db')
 
 cursor = dataBase.cursor()
 
@@ -221,17 +241,6 @@ def startupSQLiteDataSources():
 # the lock is on a file of its own, so the readers of the data base do not wait. It ends with the program, even if it is killed
 
 lockIsMine = False
-
-@contextmanager
-def ExplainReadOnlyFolder(): # "unable to open database file" does not say that the folder is the problem, as in Program Files
-
-    try:
-        yield
-    except sql.OperationalError as error:
-        if getattr(error, 'sqlite_errorcode', 0) & 255 not in (sql.SQLITE_CANTOPEN, sql.SQLITE_READONLY):  # the other bits are details
-            raise
-        raise ValueError(f"the program can not write in its folder, move it to another one, such as Documents. It is now in {baseAdress}") from error
-
 
 @contextmanager
 def OnlyThisProgram(): # can be used again inside itself
@@ -741,9 +750,10 @@ def ExcelDataDebug(array):
 
 
 try:
-    startupSQLiteDataSources()
+    with ExplainReadOnlyFolder():
+        startupSQLiteDataSources()
 
-except sql.OperationalError:  # in use by another program, or it can not be written
+except sql.OperationalError:  # in use by another program
     raise
 
 except sql.DatabaseError as error:

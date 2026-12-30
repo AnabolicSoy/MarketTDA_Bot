@@ -586,6 +586,19 @@ def test_folder_that_can_not_be_written_is_explained(tmp_path, monkeypatch):
             pytest.fail("without the lock another window could write too")
 
 
+@pytest.mark.parametrize("folder", [True, False])
+def test_first_start_in_a_folder_that_can_not_be_written_is_explained(tmp_path, folder):
+    """There is no window yet, the last line of the console is all that is read."""
+    block = "import dataSourceHandler"
+    if folder:
+        (tmp_path / "SQLite" / "market.db").mkdir(parents=True)  # SQLite gives the same error as without permission
+    else:
+        block = "import os\ndef makedirs(*args, **options): raise PermissionError(13, 'Access is denied')\nos.makedirs = makedirs\n" + block
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(dsh.__file__))
+    start = subprocess.run([sys.executable, "-c", block], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert "can not write in its folder, move it to another one" in start.stderr.strip().splitlines()[-1]
+
+
 def test_database_that_can_only_be_read_is_explained(tmp_path):
     # The lock can be taken when its file is there from a program with permission, the error comes when the candles are stored
     path = tmp_path / "market.db"
