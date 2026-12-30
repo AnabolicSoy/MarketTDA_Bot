@@ -119,7 +119,7 @@ def LoadPackagesEarly(): # while the window waits for the first press, which wou
     Thread(target = Load, daemon = True).start() # closing the window does not wait for it
 
 
-def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or dsh.UpdateRawData
+def RunImport(importFunction,intervals,days = None): # importFunction : dsh.ImportRawData or dsh.UpdateRawData , days : the chosen ones if None
 
     with LongJob() as KeepAlive:
 
@@ -134,7 +134,7 @@ def RunImport(importFunction,intervals): # importFunction : dsh.ImportRawData or
         dsh.GetBinance = InBackground(dsh.GetBinance,KeepAlive)
 
         try:
-            importFunction(SelectedDays(), intervals, True)
+            importFunction(days or SelectedDays(), intervals, True)
         except dsh.Refused as error:
             raise ConnectionError(f"{error}. The stored candles did not change") from error
         except dsh.req.exceptions.SSLError as error: # a ConnectionError too, but the internet works
@@ -399,7 +399,7 @@ def UpdateByItself(): # with the option of the window , when the candle of a pre
     attempts += 1
 
     try:
-        UpdateAndPredict()
+        UpdateAndPredict(onlyNew = True)
     except Exception as error: # not in a box , there can be nobody to close it
         traceback.print_exception(error)
         lb_updateFailed.configure(text = f"failed at {datetime.now():%H:%M}, see the terminal")
@@ -426,6 +426,23 @@ def ClearPredictions():
 
     for interval in RANGE_MODELS:
         ShowPrediction(interval)
+
+
+def StoredCandles(): # first and last open time of each interval
+
+    return [ dsh.StoredBounds(f"rawData_{interval}_s") for interval in INTERVALS ]
+
+
+predictedFrom = None   # StoredCandles of the predictions in the window
+
+
+def ClearOldPredictions(): # all of them if the candles changed. If not , the text of one that did not end
+
+    changed = StoredCandles() != predictedFrom
+
+    for interval in RANGE_MODELS:
+        if changed or shownCandles.get(interval) is None:
+            ShowPrediction(interval)
 
 
 def PredictRange(model): # and a note if it is not from that model
@@ -475,6 +492,8 @@ def PredictInterval(interval): # the texts of ShowPrediction
 
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
+    global predictedFrom
+
     print("PredictCandle --- Start")
 
     RequireCandles(['1h','15m']) # the ones that RANGE_MODELS uses
@@ -488,6 +507,8 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
 
         ClearPredictions() # not before, another window can be working
 
+        candles = StoredCandles()
+
         for interval in intervals: # one that fails does not hide the others
 
             ShowPrediction(interval,candleRange = "predicting...")
@@ -499,6 +520,8 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
             except ValueError as error:
                 errors.append(f"{interval} : {error}")
 
+    predictedFrom = candles
+
     for interval,texts in predictions.items(): # the end of a long job clears them
         ShowPrediction(interval,*texts)
 
@@ -508,11 +531,13 @@ def PredictCandle(): # next candle of 15m and 1h , next 24 hours
     print("PredictCandle --- End") # Predict Candle
 
 
-def UpdateAndPredict(): # the last closed candles of every interval , their processing and the predictions
+def UpdateAndPredict(onlyNew = False): # the last closed candles of every interval , their processing and the predictions. onlyNew : nobody asked for older candles
 
     with dsh.OnlyThisProgram(): # another window does not start between the steps
 
-        RunImport(dsh.UpdateRawData, INTERVALS)
+        days = 1 if onlyNew and all(first is not None for first,_ in StoredCandles()) else None  # from the last stored candle on , even if it is older than that
+
+        RunImport(dsh.UpdateRawData, INTERVALS, days)
 
         ProcessAllData(keepTopology = True)
 
@@ -566,7 +591,7 @@ def UpdateUI():
         lb_rawCount[x].configure(text = f" Raw Data : {summary['rawCount']} candles ({summary['rawDays']:.1f} days) ")
         lb_processedCount[x].configure(text = f" Processed Data : {summary['processedCount']} candles ({summary['processedDays']:.1f} days) ")
 
-    ClearPredictions() # they belong to the previous data # Update UI
+    ClearOldPredictions() # Update UI
 
 #dsh.ExcelDataDebug(dsh.GetDataArray_SQL_AllCols("proc_Ord0_Data_1d"))
 

@@ -115,6 +115,8 @@ def oracle(monkeypatch):
     predictions = {"1h": [FakeLabel() for _ in range(4)], "15m": [FakeLabel() for _ in range(2)],
                    "1d": [FakeLabel() for _ in range(2)]}
     monkeypatch.setattr(app, "lb_prediction", predictions, raising=False)
+    monkeypatch.setattr(app, "shownCandles", {})
+    monkeypatch.setattr(app, "predictedFrom", None)
     monkeypatch.setattr(app, "check_KeepUpdated", FakeCheckBox(), raising=False)
     monkeypatch.setattr(app, "lb_updateFailed", FakeLabel(), raising=False)
     return app

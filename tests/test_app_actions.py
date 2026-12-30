@@ -755,7 +755,7 @@ def keep_updated(oracle, monkeypatch):
 
     def run(time_, update):
         calls = []
-        monkeypatch.setattr(oracle, "UpdateAndPredict", lambda: calls.append(seconds[0]) or update(START + seconds[0]))
+        monkeypatch.setattr(oracle, "UpdateAndPredict", lambda onlyNew: calls.append(seconds[0]) or update(START + seconds[0]))
         for _ in range(0, time_, 5):
             oracle.KeepCandlesCurrent()
             seconds[0] += 5
@@ -823,20 +823,39 @@ def test_closing_the_window_stops_the_update_that_started_by_itself(oracle, keep
         keep_updated(5, closed)
 
 
-def test_nothing_is_marked_without_a_prediction(oracle, monkeypatch):
-    fake_predictions(oracle, monkeypatch, 101, 100)
-    oracle.PredictCandle()
-    run_import(oracle, monkeypatch, lambda: None)
-    oracle.ShowClosedCandles()
-    assert_no_prediction(oracle)
+def all_predictions(oracle):
+    return [prediction_texts(oracle, interval) for interval in ("1h", "15m", "1d")]
 
 
-def test_prediction_disappears_when_the_data_changes(oracle, monkeypatch):
+@pytest.mark.parametrize("interval", ["1h", "15m", "1d"])
+def test_prediction_disappears_when_the_candles_change(oracle, monkeypatch, interval):
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
     assert prediction_texts(oracle) != NO_PREDICTION
-    run_import(oracle, monkeypatch, lambda: None)
+    candle = make_candles(1, 1)[0][:-1] + [500 * oracle.dsh.DAY_MS]
+    run_import(oracle, monkeypatch, lambda: oracle.dsh.AddData2DArray_SQL(f"rawData_{interval}_s", [candle]))
     assert_no_prediction(oracle)
+    oracle.ShowClosedCandles()  # nothing is marked without a prediction
+    assert_no_prediction(oracle)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_prediction_stays_while_its_candles_are_the_last_ones(oracle, monkeypatch, fails):
+    """Without internet nothing new is stored, and the ones of the next hours are still good."""
+    def download():
+        if fails:
+            raise oracle.dsh.req.ConnectionError("no network")
+
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.PredictCandle()
+    before = all_predictions(oracle)
+    assert all("%" in texts[1] for texts in before)
+    try:
+        run_import(oracle, monkeypatch, download)
+    except ConnectionError:
+        assert fails
+    oracle.ProcessAllData()
+    assert all_predictions(oracle) == before
 
 
 def test_failed_prediction_does_not_leave_the_previous_one(oracle, monkeypatch):
@@ -1091,17 +1110,15 @@ def test_update_and_predict_only_computes_the_topology_of_the_new_days(oracle, m
     assert oracle.dsh.GetDataArray_SQL_AllCols("persistenceDistance_1d") == rows
 
 
-def test_update_and_predict_without_internet_shows_no_old_prediction(oracle, monkeypatch):
-    fake_predictions(oracle, monkeypatch, 101, 100)
-    oracle.PredictCandle()
-
-    def download(days, intervals, spot_true_futures_false):
-        raise ConnectionError("no network")
-
-    with pytest.raises(ConnectionError):
-        press_update_and_predict(oracle, monkeypatch, download)
-    assert_no_prediction(oracle)
-    assert button_states(oracle) == ["normal", "normal"]
+@pytest.mark.parametrize("missing, box, days", [(None, "2000 days", 1), (None, "", 1), ("1d", "2000 days", 2000), ("15m", "7", 7)])
+def test_update_that_starts_by_itself_only_adds_the_new_candles(oracle, monkeypatch, missing, box, days):
+    """The days in the box can be for a later press, or somebody is writing them. They are needed when there are no candles."""
+    calls = record_calls(monkeypatch, oracle, "UpdateRawData", box)
+    if missing:
+        oracle.dsh.DeleteLibrary_SQL(f"rawData_{missing}_s")
+    monkeypatch.setattr(oracle, "PredictCandle", lambda: None)
+    oracle.UpdateAndPredict(onlyNew=True)
+    assert calls == [(days, ["1d", "1h", "15m"], True)]
 
 
 @pytest.mark.parametrize("name, missing", [
