@@ -62,8 +62,12 @@ The other buttons do one step at a time:
 A range is how far the highest price is above the lowest one. About 8 in 10 candles stay between the two limits
 that are shown next to it. The price change of the next hour is shown too, but it is not reliable.
 
+"Price" shows between which prices Bitcoin stays until that candle, or those 24 hours, end, also in about 8 of 10 cases.
+When it leaves them, it goes up about as often as down.
+
 The predictions do not know the calendar of the news: in the candle with the US inflation or jobs figures (8:30 in New York)
 or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the predicted one in 1h, and 2.5 to 4.5 times in 15m.
+In the hour of the 40 decisions of the Fed from 2022 to 2026, the price stayed between its two limits only twice.
 The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year).
 
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.

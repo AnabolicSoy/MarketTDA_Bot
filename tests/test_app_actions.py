@@ -428,7 +428,7 @@ def test_window_has_a_button_and_a_place_for_each_prediction(oracle, button_comm
     labels = oracle.uih.createUI(*[None] * 9, "predict", "update and predict", None)[-1]
     assert button_commands["Predict Next Candle"] == "predict"
     assert button_commands["Update and Predict"] == "update and predict"
-    assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 2, "1h": 4, "15m": 2}  # 1h has a note below the frame
+    assert {interval: len(lines) for interval, lines in labels.items()} == {"1d": 3, "1h": 5, "15m": 3}  # 1h has a note below the frame
 
 
 @pytest.mark.parametrize("screen_width, expected", [(1920, []), (1440, []), (1080, [0.75, 0.75])])
@@ -538,7 +538,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     assert texts(program["lb_rawCount"]) == [
         " Raw Data : 60 candles (60.0 days) ", " Raw Data : 60 candles (2.5 days) ", " Raw Data : 240 candles (2.5 days) "]
     assert [texts(program["lb_prediction"][interval]) for interval in ("1h", "15m", "1d")] == [
-        NO_PREDICTION, NO_PREDICTION[:2], [" From : --- ", " Range : --- "]]
+        NO_PREDICTION, NO_PREDICTION[:3], [" From : --- ", " Range : --- ", " Price : --- "]]
     assert program["check_KeepUpdated"].cget("text") == "Keep predictions updated"
     assert program["check_KeepUpdated"].get() == 0  # only who asks for it has a program that downloads by itself
     assert program["dropdown_TimeInterval"].get() == "all"
@@ -569,10 +569,20 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
                 max(widget.cget("width"), widget.winfo_reqwidth() / scale), max(widget.cget("height"), widget.winfo_reqheight() / scale))
 
     program["lb_updateFailed"].configure(text="failed at 00:00, see the terminal")
-    program["lb_prediction"]["1h"][3].configure(text="simpler model used, see the terminal")
+    program["lb_prediction"]["1h"][4].configure(text="simpler model used, see the terminal")
     program["lb_news"].configure(text=program["NewsText"](next(iter(program["newsNames"])) - 60))
+    for interval in ("1h", "15m", "1d"):  # the longest texts
+        program["ShowPrediction"](interval, 1_767_571_200_000, program["RangeText"](112.34), "123456 to 134567 (80%)", "+12.34 % (not reliable)")
     root.update_idletasks()  # the labels get the size of the new texts
     assert box(program["lb_news"])[0] + box(program["lb_news"])[2] < 1440  # all of it can be read
+    for interval, note in (("1h", 1), ("15m", 0), ("1d", 0)):  # the lines of a frame fit in it and do not cover each other
+        lines = program["lb_prediction"][interval][:5 - 1 if note else None]
+        scale = oracle.uih.ctk.ScalingTracker.get_widget_scaling(lines[0])
+        assert all(line.winfo_reqwidth() / scale <= 272 for line in lines), [line.cget("text") for line in lines]
+        tops = [float(line.place_info()["rely"]) * 120 for line in lines]
+        assert all(below - above >= lines[0].cget("height") for above, below in zip(tops, tops[1:]))
+    program["ClearPredictions"]()
+    program["lb_prediction"]["1h"][4].configure(text="simpler model used, see the terminal")
     written, controls = [[widget for widget in root.winfo_children() if type(widget) in types] for types in (
         [oracle.uih.ctk.CTkLabel], [oracle.uih.ctk.CTkButton, oracle.uih.ctk.CTkComboBox, oracle.uih.ctk.CTkCheckBox])]
     for control in controls:  # no text next to a button is under it
@@ -580,7 +590,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
         for label in written:
             x2, y2, w2, h2 = box(label)
             assert x2 + w2 <= x or x + w <= x2 or y2 + h2 <= y or y + h <= y2, (control.cget("command"), label.cget("text"))
-    for label in (program["lb_updateFailed"], program["lb_prediction"]["1h"][3], program["lb_news"]):
+    for label in (program["lb_updateFailed"], program["lb_prediction"]["1h"][4], program["lb_news"]):
         label.configure(text="")
 
     def column(widget):
@@ -633,13 +643,13 @@ def prediction_texts(oracle, interval="1h"):
 
 HOUR = 3_600_000
 RANGE_TEXT = r" Range : \d+\.\d\d % \(80% : \d+\.\d\d to \d+\.\d\d\) "
-NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price change : --- ", ""]
+NO_PREDICTION = [" Candle : --- ", " Range : --- ", " Price : --- ", " Price change : --- ", ""]
 
 
 def assert_no_prediction(oracle):
     assert prediction_texts(oracle) == NO_PREDICTION
-    assert prediction_texts(oracle, "15m") == NO_PREDICTION[:2]
-    assert prediction_texts(oracle, "1d") == [" From : --- ", " Range : --- "]
+    assert prediction_texts(oracle, "15m") == NO_PREDICTION[:3]
+    assert prediction_texts(oracle, "1d") == [" From : --- ", " Range : --- ", " Price : --- "]
 
 
 def store_candles(oracle, interval, step, last_open, count):
@@ -659,20 +669,30 @@ def fake_predictions(oracle, monkeypatch, candle_range, price, range_15m=100.5):
     monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: 103.456)
 
 
-def test_prediction_is_shown_as_percentages(oracle, monkeypatch):
+def set_last_close(oracle, interval, price):  # as text, as Binance sends it
+    table = f"rawData_{interval}_s"
+    oracle.dsh.cursor.execute(f"UPDATE {table} SET close = ? WHERE openTime = (SELECT MAX(openTime) FROM {table})", [price])
+
+
+def test_prediction_is_shown_as_percentages_and_prices(oracle, monkeypatch):
     store_1h_candles(oracle, 1_767_571_200_000)  # 05/01/2026 00:00 UTC
-    fake_predictions(oracle, monkeypatch, 101.234, 99.951, 100.456)
+    set_last_close(oracle, "1h", "50000.00")
+    set_last_close(oracle, "15m", "9990.50")
+    fake_predictions(oracle, monkeypatch, 101.25, 99.951, 100.5)
     oracle.PredictCandle()
     assert prediction_texts(oracle) == [
         " Candle : 2026-01-05 01:00 UTC (closed) ",
-        " Range : 1.23 % (80% : 0.68 to 2.34) ",
+        " Range : 1.25 % (80% : 0.69 to 2.38) ",
+        " Price : 49261 to 50750 (80%) ",  # 1.2 times the range above and below the last close: 50000 / 1.015 and 50000 * 1.015
         " Price change : -0.05 % (not reliable) ",
         "",
     ]
     # the 240 candles of 15 minutes start at 01/01/1970
-    assert prediction_texts(oracle, "15m") == [" Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.46 % (80% : 0.25 to 0.87) "]
+    assert prediction_texts(oracle, "15m") == [
+        " Candle : 1970-01-03 12:00 UTC (closed) ", " Range : 0.50 % (80% : 0.28 to 0.95) ", " Price : 9931 to 10050 (80%) "]
     # the next 24 hours start with the next candle of 1 hour
-    assert prediction_texts(oracle, "1d") == [" From : 2026-01-05 01:00 UTC (closed) ", " Range : 3.46 % (80% : 1.90 to 6.57) "]
+    assert prediction_texts(oracle, "1d") == [
+        " From : 2026-01-05 01:00 UTC (closed) ", " Range : 3.46 % (80% : 1.90 to 6.57) ", " Price : 48009 to 52074 (80%) "]
 
 
 def test_range_of_a_running_hour_starts_at_what_already_happened(oracle, monkeypatch):
@@ -686,6 +706,22 @@ def test_range_of_a_running_hour_starts_at_what_already_happened(oracle, monkeyp
     assert prediction_texts(oracle)[:2] == [" Candle : 2026-01-05 01:00 UTC (closed) ", " Range : 1.30 % (80% : 1.00 to 1.67) "]
     assert prediction_texts(oracle, "15m")[1] == " Range : 0.46 % (80% : 0.25 to 0.87) "  # nothing is known about these two yet
     assert prediction_texts(oracle, "1d")[1] == " Range : 3.46 % (80% : 1.90 to 6.57) "
+
+
+def test_prices_of_a_running_hour_follow_from_its_highest_and_lowest_ones(oracle, monkeypatch):
+    """In 8 of 10 hours the range stays below its high limit. Then the price does not rise above the lowest one by more than that,
+    nor fall below the highest one by more than that."""
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    set_last_close(oracle, "1h", "50400.00")
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    quarters = [["1", high, low, "50500", "1", 1, "1", last_open + HOUR + i * HOUR // 4] for i, (high, low) in enumerate(
+        [("50400", "50000"), ("50500", "50300")])]  # 1 % in half an hour, at the top: the limit is 1.67 %
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 49671 to 50835 (80%) "]  # 50500 / 1.0167 , 50000 * 1.0167
+    assert prediction_texts(oracle, "1d")[2] == " Price : 48393 to 52490 (80%) "  # from the close before the hour, as the range
 
 
 @pytest.mark.parametrize("high, expected", [
@@ -716,7 +752,7 @@ def test_few_days_are_explained_also_when_the_hour_is_running(oracle, monkeypatc
     monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: None)
     oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["100", "101", "100", "101", "1", 1, "1", last_open + HOUR]])
     oracle.PredictCandle()
-    assert prediction_texts(oracle, "1d")[1] == " Range : needs 7 days of candles "
+    assert prediction_texts(oracle, "1d")[1:] == [" Range : needs 7 days of candles ", " Price : --- "]
 
 
 def test_next_24_hours_are_over_only_after_24_hours(oracle, monkeypatch):
@@ -825,7 +861,7 @@ def test_the_window_warns_of_the_news_of_the_next_24_hours(oracle, monkeypatch, 
     oracle.lb_news.text = "old"
     oracle.KeepCandlesCurrent()
     assert oracle.lb_news.text.split(" : ")[0].strip() == expected
-    assert ("1.5 to 3 times" in oracle.lb_news.text) == bool(expected)
+    assert ("1.5 to 3 times" in oracle.lb_news.text) == ("limits" in oracle.lb_news.text) == bool(expected)
 
 
 START = 1_767_571_200  # 05/01/2026 00:00 UTC, in seconds
@@ -1035,12 +1071,13 @@ def test_range_of_1h_from_the_other_model_says_why(oracle, monkeypatch, capsys):
 
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", predict)
     monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: 103)
+    set_last_close(oracle, "1h", "50000")
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : +0.00 % (not reliable) ",
-                                            "simpler model used, see the terminal"]
+    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price : 49270 to 50740 (80%) ",
+                                            " Price change : +0.00 % (not reliable) ", "simpler model used, see the terminal"]
     fake_predictions(oracle, monkeypatch, 101, 100)
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[3] == ""  # not left there when the model is back
+    assert prediction_texts(oracle)[4] == ""  # not left there when the model is back
     output = capsys.readouterr().out
     assert "model is missing : DHL_1h_Q" in output
     assert "15m candles" not in output  # nothing is wrong with them
@@ -1056,8 +1093,9 @@ def test_range_is_shown_without_the_model_of_the_price_change(oracle, monkeypatc
         return predict(name)
 
     monkeypatch.setattr(oracle.nnm, "PredictNextCandle", without_price_model)
+    set_last_close(oracle, "1h", "50000")
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price change : --- ", ""]
+    assert prediction_texts(oracle)[1:] == [" Range : 1.23 % (80% : 0.68 to 2.34) ", " Price : 49270 to 50740 (80%) ", " Price change : --- ", ""]
     assert "1h price change : model is missing : DP_1h" in capsys.readouterr().out
 
 
@@ -1094,10 +1132,10 @@ def test_trained_models_of_the_project_predict_the_next_candle(oracle, project_m
     store_1h_candles(oracle, 1_767_571_200_000)
     oracle.ProcessAllData()
     oracle.PredictCandle()
-    _, candle_range, price, _ = prediction_texts(oracle)
-    assert re.fullmatch(RANGE_TEXT, candle_range)
-    assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, "15m")[1])
-    assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", price)
+    for interval in ("15m", "1h", "1d"):
+        assert re.fullmatch(RANGE_TEXT, prediction_texts(oracle, interval)[1])
+        assert re.fullmatch(r" Price : \d+ to \d+ \(80%\) ", prediction_texts(oracle, interval)[2])
+    assert re.fullmatch(r" Price change : [+-]\d+\.\d\d % \(not reliable\) ", prediction_texts(oracle)[3])
 
 
 @pytest.mark.parametrize("hours_behind, model", [(0, "DHL_1h_Q"), (1, "DHL_1h_V"), (None, "DHL_1h_V")])

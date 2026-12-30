@@ -776,10 +776,9 @@ runningHourWeights = {
 }
 
 
-# DHL : range predicted for the next 1h candle without its closed 15m candles
-# returns the range that already happened , the prediction with it and that limit ( DHL ) , None if none of them closed
+# highest , lowest and last price of that hour in its closed 15m candles , and how many they are , None if none of them closed
 
-def PredictRunningHour(DHL):
+def RunningHour():
 
     hourOpen = NextOpenTime('1h')
 
@@ -789,12 +788,25 @@ def PredictRunningHour(DHL):
     if len(closed) == 0:
         return None
 
-    high,low,close = max( x[0] for x in closed ),min( x[1] for x in closed ),closed[-1][2]
+    return max( x[0] for x in closed ) , min( x[1] for x in closed ) , closed[-1][2] , len(closed)
+
+
+# DHL : range predicted for the next 1h candle without its closed 15m candles
+# returns the range that already happened , the prediction with it and that limit ( DHL ) , None if none of them closed
+
+def PredictRunningHour(DHL):
+
+    hour = RunningHour()
+
+    if hour is None:
+        return None
+
+    high,low,close,count = hour
 
     happened = ( high / low - 1 ) * 100
     distance = ( min( high / close , close / low ) - 1 ) * 100
 
-    predicted,limit = [ max( happened , a * ( DHL - 100 ) + b * happened + c * distance ) for a,b,c in runningHourWeights[len(closed)] ]
+    predicted,limit = [ max( happened , a * ( DHL - 100 ) + b * happened + c * distance ) for a,b,c in runningHourWeights[count] ]
 
     return [ 100 + x for x in (happened,predicted,limit) ]
 

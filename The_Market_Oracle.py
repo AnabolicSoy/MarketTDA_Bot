@@ -339,6 +339,24 @@ def RangeText(DHL,running = None,happened = 100): # DHL : None with too few cand
     return f"{candleRange:.2f} % (80% : {low:.2f} to {high:.2f})"
 
 
+PRICE_MARGIN = 1.2   # in 8 of 10 times the price does not go further than this multiple of the predicted range from the last close , up or down ( 77% to 81% in each year since 2019 )
+
+
+def PriceText(candles,DHL,running = None): # between which prices it stays until the end of that time. DHL , running : as in RangeText
+
+    if DHL is None:
+        return "---"
+
+    if running is None:
+        highest = lowest = float(dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0])
+        limit = 1 + PRICE_MARGIN * max(0,DHL - 100) / 100
+    else: # while its range is below the high limit , no price is further than that from the lowest and the highest ones so far ( 79% to 83% )
+        highest,lowest,_,_ = nnm.RunningHour()
+        limit = running[2] / 100
+
+    return f"{highest/limit:.0f} to {lowest*limit:.0f} (80%)"
+
+
 shownCandles = {}   # open time of the candle of each prediction in the window
 
 
@@ -354,11 +372,11 @@ def CandleText(interval,openTime):
     return f" {start} : {nnm.FormatTime(openTime)}{' (closed)' if closed else ''} "
 
 
-def ShowPrediction(interval,openTime = None,candleRange = "---",priceChange = "---",note = ""): # only 1h has a line for the price and the note
+def ShowPrediction(interval,openTime = None,candleRange = "---",prices = "---",priceChange = "---",note = ""): # only 1h has a line for the price change and the note
 
     shownCandles[interval] = openTime
 
-    texts = [ CandleText(interval,openTime) , f" Range : {candleRange} " , f" Price change : {priceChange} " , note ]
+    texts = [ CandleText(interval,openTime) , f" Range : {candleRange} " , f" Price : {prices} " , f" Price change : {priceChange} " , note ]
 
     for label,text in zip(lb_prediction[interval],texts):
         label.configure(text = text)
@@ -422,7 +440,7 @@ def NewsText(now): # now : in seconds. The first news of the next 24 hours , unt
 
     for time,name in newsNames.items():
         if now < time - time%3600 + 3600 and time - now <= 24*3600:
-            return ( f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the range of that candle is usually 1.5 to 3 times the predicted one in 1h, "
+            return ( f" {name} at {datetime.fromtimestamp(time,timezone.utc):%H:%M} UTC : the limits of that candle often fail, its range is usually 1.5 to 3 times the predicted one in 1h, "
                       "2.5 to 4.5 times in 15m " )
 
     return ""
@@ -520,7 +538,7 @@ def PredictInterval(interval): # the texts of ShowPrediction
 
         running = nnm.PredictRunningHour(DHL)
 
-    return nnm.NextOpenTime(candles) , RangeText(DHL,running,happened) , priceChange , note
+    return nnm.NextOpenTime(candles) , RangeText(DHL,running,happened) , PriceText(candles,DHL,running) , priceChange , note
 
 
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours

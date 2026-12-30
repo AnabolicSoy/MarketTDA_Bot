@@ -143,9 +143,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
 
 
 
-    label_Prediction = {}   # by interval : candle, range and, only for 1h, price change and a note below the frame
+    label_Prediction = {}   # by interval : candle, range, limits of the price and, only for 1h, price change and a note below the frame
 
-    for interval,title,relx,lineCount in [("15m","next 15m candle",0.40,2),("1h","next 1h candle",0.60,3),("1d","next 24 hours",0.80,2)]:
+    for interval,title,relx,lineCount in [("15m","next 15m candle",0.40,3),("1h","next 1h candle",0.60,4),("1d","next 24 hours",0.80,3)]:
 
         label_NextCandle = ctk.CTkLabel(root, text = f" {title} " , width = 256,height = 32)
         label_NextCandle.place(relx = relx, rely = 0.24)
@@ -153,9 +153,9 @@ def createUI(_importRawDataFnc,_processRawData,_addRawData,_printMetaData,_print
         frame_Prediction = ctk.CTkFrame(root,width = 272,height = 120)
         frame_Prediction.place(relx = relx,rely = 0.27)
 
-        label_Prediction[interval] = [ ctk.CTkLabel(frame_Prediction, text = "" , width = 256,height = 32) for _ in range(lineCount) ]
+        label_Prediction[interval] = [ ctk.CTkLabel(frame_Prediction, text = "" , width = 256,height = 28) for _ in range(lineCount) ]
 
-        for label,rely in zip(label_Prediction[interval],[0.15,0.40,0.65]):
+        for label,rely in zip(label_Prediction[interval],[0.03,0.265,0.5,0.735]):
             label.place(relx = 0.0, rely = rely)
 
     label_Note = ctk.CTkLabel(root, text = "" , width = 272,height = 32)
