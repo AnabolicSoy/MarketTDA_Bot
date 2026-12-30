@@ -8,6 +8,8 @@ set "PYTHON=.venv\Scripts\python.exe"
 rem Some programs leave these set for their own Python, and every other one then takes the packages of that one
 set "PYTHONHOME="
 set "PYTHONPATH="
+rem Python says it when it compiles a file of POT, and there is nothing to do about it here
+set "PYTHONWARNINGS=ignore::SyntaxWarning"
 
 rem Inside a ZIP, Windows takes out only the file that is opened
 if not exist requirements-window.txt (
@@ -42,7 +44,8 @@ if not errorlevel 1 goto open
 (
     rem pip takes a package as installed before all its files are there. One without RECORD was cut in the middle, this lets pip install it again
     for /d %%d in (.venv\Lib\site-packages\*.dist-info) do if not exist "%%d\RECORD" rmdir /s /q "%%d"
-    "%PYTHON%" -m pip install --disable-pip-version-check -q -r requirements-window.txt
+    rem Compiling the thousands of files that the program never uses took most of the time. Python compiles the others when it needs them
+    "%PYTHON%" -m pip install --disable-pip-version-check --no-compile -r requirements-window.txt
 ) 9>.venv\installing.txt
 rem The line above keeps that file open until pip ends, so a second window can not install in the same folder at the same time
 if not "%ERRORLEVEL%"=="0" (
