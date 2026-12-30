@@ -26,7 +26,8 @@ copy /y requirements.txt .venv\installed.txt >nul
 
 :open
 "%PYTHON%" The_Market_Oracle.py
-if errorlevel 1 goto failed
+rem A crash of Python has a negative code, that "errorlevel 1" does not see
+if not "%ERRORLEVEL%"=="0" goto failed
 exit /b 0
 
 :failed
