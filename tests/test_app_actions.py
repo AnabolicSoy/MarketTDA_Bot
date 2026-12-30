@@ -562,6 +562,20 @@ def test_range_of_a_running_hour_starts_at_what_already_happened(oracle, monkeyp
     assert prediction_texts(oracle, "1d")[1] == " Range : 3.46 % (80% : 1.90 to 6.57) "
 
 
+@pytest.mark.parametrize("high, expected", [
+    ("103", "3.46 % (80% : 3.00 to 6.57)"),  # 3 % is more than the low limit of 1.90 %
+    ("105", "5.00 % (80% : 5.00 to 9.50)"),  # more than the prediction too
+])
+def test_range_of_the_next_24_hours_is_not_below_what_already_happened(oracle, monkeypatch, high, expected):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [["100", high, "100", high, "1", 1, "1", last_open + HOUR]])  # the first of the running hour
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[1] == f" Range : {expected} "
+
+
 def test_next_24_hours_are_over_only_after_24_hours(oracle, monkeypatch):
     store_1h_candles(oracle, int(time.time() * 1000) // HOUR * HOUR - 23 * HOUR)
     fake_predictions(oracle, monkeypatch, 101, 100)

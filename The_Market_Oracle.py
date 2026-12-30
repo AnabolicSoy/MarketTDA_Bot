@@ -301,13 +301,14 @@ RANGE_MODELS = { '1d' : ('1h',None) , '1h' : ('1h','DHL_1h_Q') , '15m' : ('15m',
 RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 74% to 88% in each year since 2019 )
 
 
-def RangeText(DHL,running = None): # DHL : None with too few candles , running : low limit , prediction and high limit ( DHL ) of an hour that already started
+def RangeText(DHL,running = None,happened = 100): # DHL : None with too few candles , running : low limit , prediction and high limit ( DHL ) of an hour that already started , happened : range ( DHL ) that the candle already has
 
     if DHL is None:
         return f"needs {max(nnm.rangeWindows)//24} days of candles"
 
-    candleRange = DHL - 100   # high above the low
+    candleRange = max(DHL,happened) - 100   # high above the low
     low,high = [ candleRange * x for x in RANGE_MARGIN ]
+    low = max( low , happened - 100 )
 
     if running is not None:
         low,candleRange,high = [ x - 100 for x in running ]
@@ -387,6 +388,11 @@ def PredictInterval(interval): # the texts of ShowPrediction
 
     priceChange = "---"
     running = None
+    happened = 100
+
+    if interval == '1d' and DHL is not None: # the 24 hours start with the running one. It is above the low limit in 3% of the hours , the ones with the large moves
+        started = nnm.PredictRunningHour(DHL)
+        happened = started[0] if started is not None else 100
 
     if interval == '1h': # DP_1h has more error than "the price does not change"
         try:
@@ -396,7 +402,7 @@ def PredictInterval(interval): # the texts of ShowPrediction
 
         running = nnm.PredictRunningHour(DHL)
 
-    return nnm.NextOpenTime(candles) , RangeText(DHL,running) , priceChange , note
+    return nnm.NextOpenTime(candles) , RangeText(DHL,running,happened) , priceChange , note
 
 
 def PredictCandle(): # next candle of 15m and 1h , next 24 hours
