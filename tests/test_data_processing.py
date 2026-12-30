@@ -158,6 +158,11 @@ def test_fast_sums_are_right_when_the_total_passes_64_bits():
     assert set(dpm.exactWindowSums(values, 100)) == {math.fsum(values[:100])}
 
 
+def test_a_sum_that_does_not_fit_in_64_bits_is_not_done_the_fast_way():
+    values = [0.75, 511.9, 511.9, 511.9]  # the smallest one sets the step, the others are just too large for it: they would give a negative mean
+    assert dpm.MovingAverage(values, 3)[-1] == math.fsum(values[1:]) / 3
+
+
 def test_moving_average_with_fewer_values_than_the_interval():
     assert dpm.MovingAverage([1, 2], 3) == pytest.approx([np.nan, np.nan], nan_ok=True)
 

@@ -702,6 +702,13 @@ def test_range_of_the_next_24_hours_is_not_below_what_already_happened(oracle, m
     assert prediction_texts(oracle, "1d")[1] == f" Range : {expected} "
 
 
+def test_calm_next_24_hours_are_shown_as_predicted_when_no_hour_is_running(oracle, monkeypatch):
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    monkeypatch.setattr(oracle.nnm, "PredictNextDay", lambda: 100.5)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "1d")[1] == " Range : 0.50 % (80% : 0.28 to 0.95) "
+
+
 def test_few_days_are_explained_also_when_the_hour_is_running(oracle, monkeypatch):
     last_open = 1_767_571_200_000
     store_1h_candles(oracle, last_open)
@@ -889,6 +896,7 @@ def test_update_that_gives_no_prediction_waits_longer_each_time(oracle, keep_upd
     # the first one that works puts everything as before
     assert keep_updated(1800, lambda now: show_predictions(oracle, now)) == [3600, 4510]
     assert oracle.lb_updateFailed.text == ""
+    assert keep_updated(100, update) == [5410, 5470]  # the next failure waits only a minute again
 
 
 def test_turning_the_option_off_and_on_tries_again_at_once(oracle, keep_updated, monkeypatch):
@@ -1281,7 +1289,7 @@ def test_refusal_of_binance_is_explained(oracle, monkeypatch):
 
 @pytest.mark.parametrize("status, body, shown_type, sentence", [
     (429, b"", ConnectionError, "^Binance is busy .429., try again later. The stored candles did not change$"),
-    (503, b"", ConnectionError, "^Binance is busy .503., try again later. The stored candles did not change$"),
+    (500, b"", ConnectionError, "^Binance is busy .500., try again later. The stored candles did not change$"),
     (200, b"<html>Welcome to the hotel</html>", ConnectionError, "can be asking for a login in the browser. The stored candles did not change$"),
     (400, b"", None, "400 Client Error"),  # an error of this program, its details help to find it
 ])
@@ -1445,6 +1453,8 @@ def test_past_predictions_are_compared_with_what_happened(oracle, monkeypatch):
     band, inside, outside = figure.axes[0].collections
     assert [x.get_label() for x in (band, *figure.axes[0].lines, inside, outside)] == names
     np.testing.assert_allclose(figure.axes[0].lines[0].get_ydata(), [1, 1, 1, 1, 2])
+    assert figure.axes[0].lines[0].get_xdata().tolist() == [datetime(1970, 1, 1, hour) for hour in range(5)]  # in UTC, as the axis says
+    assert [len(ax.lines[0].get_xdata()) for ax in figure.axes] == [5, 4, 168]  # and only a week of them is drawn
     np.testing.assert_allclose(inside.get_offsets()[:, 1], [0.56, 1.89, 1.91])
     np.testing.assert_allclose(outside.get_offsets()[:, 1], [0.54, 1.91])
     heights = band.get_paths()[0].vertices[:, 1]
