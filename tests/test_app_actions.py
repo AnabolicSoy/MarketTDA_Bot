@@ -710,19 +710,46 @@ def test_range_of_a_running_hour_starts_at_what_already_happened(oracle, monkeyp
     assert prediction_texts(oracle, "1d")[1] == " Range : 3.46 % (80% : 1.90 to 6.57) "
 
 
-def test_prices_of_a_running_hour_follow_from_its_highest_and_lowest_ones(oracle, monkeypatch):
-    """In 8 of 10 hours the range stays below its high limit. Then the price does not rise above the lowest one by more than that,
-    nor fall below the highest one by more than that."""
+def test_prices_of_a_running_hour_follow_from_the_last_one(oracle, monkeypatch):
+    """And from what is left of the time: 0.7 of the predicted range and 0.3 of the one that the hour is showing, as if it kept that pace."""
     last_open = 1_767_571_200_000
     store_1h_candles(oracle, last_open)
     set_last_close(oracle, "1h", "50400.00")
     fake_predictions(oracle, monkeypatch, 101, 100)
     quarters = [["1", high, low, "50500", "1", 1, "1", last_open + HOUR + i * HOUR // 4] for i, (high, low) in enumerate(
-        [("50400", "50000"), ("50500", "50300")])]  # 1 % in half an hour, at the top: the limit is 1.67 %
+        [("50400", "50000"), ("50500", "50300")])]  # 1 % in half an hour, at the top: 1.2 * ( 0.7 * 1 + 0.3 * 1 / root of 0.5 ) * root of 0.5 = 0.954 %
     oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
     oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 49671 to 50835 (80%) "]  # 50500 / 1.0167 , 50000 * 1.0167
+    assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 50023 to 50982 (80%) "]  # 50500 / 1.00954 , 50500 * 1.00954
+
+
+def test_prices_of_an_hour_that_is_over_are_the_ones_it_had(oracle, monkeypatch):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    quarters = [["1", "50500", "50000", "50300", "1", 1, "1", last_open + HOUR + i * HOUR // 4] for i in range(4)]
+    oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+    oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[2] == " Price : 50000 to 50500 (80%) "
+
+
+@pytest.mark.parametrize("quarters, expected", [
+    (0, "50500 to 50500 (80%)"),
+    (2, "50319 to 50682 (80%)"),  # only what it already moved: 1.2 * 0.3 * 1 %
+])
+def test_predicted_range_below_zero_counts_as_none_in_the_prices(oracle, monkeypatch, quarters, expected):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    set_last_close(oracle, "1h", "50500")
+    fake_predictions(oracle, monkeypatch, 99.5, 100)
+    if quarters:
+        oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
+        oracle.dsh.AddData2DArray_SQL("rawData_15m_s", [
+            ["1", "50500", "50000", "50500", "1", 1, "1", last_open + HOUR + i * HOUR // 4] for i in range(quarters)])
+    oracle.PredictCandle()
+    assert prediction_texts(oracle)[2] == f" Price : {expected} "
 
 
 @pytest.mark.parametrize("high, low, close, expected", [
@@ -773,7 +800,7 @@ def test_open_15m_candle_counts_in_the_three_predictions(oracle, monkeypatch):
     store_candles(oracle, "15m", HOUR // 4, last_open + 3 * HOUR // 4, 10)
     monkeypatch.setattr(oracle.dsh, "runningCandle", (last_open + HOUR, 50500.0, 50000.0, 50500.0, 225_000))  # 1 %, at the top
     oracle.PredictCandle()
-    assert prediction_texts(oracle, "15m")[1:] == [" Range : 1.43 % (80% : 1.00 to 1.95) ", " Price : 49534 to 50975 (80%) "]
+    assert prediction_texts(oracle, "15m")[1:] == [" Range : 1.43 % (80% : 1.00 to 1.95) ", " Price : 49827 to 51182 (80%) "]
     assert prediction_texts(oracle)[1] == " Range : 2.43 % (80% : 1.00 to 3.38) "
     assert prediction_texts(oracle, "1d")[2] == " Price : 48489 to 52594 (80%) "  # from the last price, not from the last close
 

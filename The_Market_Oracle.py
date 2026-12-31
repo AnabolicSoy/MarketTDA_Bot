@@ -400,6 +400,7 @@ def RangeText(DHL,running = None,happened = 100): # DHL : None with too few cand
 
 
 PRICE_MARGIN = 1.2   # in 8 of 10 times the price does not go further than this multiple of the predicted range from the last close , up or down ( 77% to 81% in each year since 2019 )
+MOVED_WEIGHT = 0.3   # of what a running candle already moved , against the range predicted before it. On BNB and SOL , not used to choose it , 80% to 88% stay inside in each quarter of the candle , 2021 to 2026
 
 
 def PriceText(candles,DHL,running = None): # between which prices it stays until the end of that time. DHL , running : as in RangeText
@@ -411,15 +412,20 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
 
     if running is None:
         last = candle[2] if candle is not None else dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0]   # after a large move , the close before the running hour is far away
-        highest = lowest = float(last)
-        limit = 1 + PRICE_MARGIN * max(0,DHL - 100) / 100
-    else: # while its range is below the high limit , no price is further than that from the lowest and the highest ones so far ( 79% to 83% )
-        highest,lowest,_,_ = candle
-        limit = running[2] / 100
+        expected = max(0,DHL - 100)
+    else: # the price moves with the square root of the time , of the one that passed and of the one that is left
+        highest,lowest,last,over = candle
 
-    low,high = highest / limit , lowest * limit
+        if over >= 1: # the stored candles are old
+            return f"{lowest:.0f} to {highest:.0f} (80%)"
 
-    if candle is not None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
+        expected = ( (1 - MOVED_WEIGHT) * max(0,DHL - 100) + MOVED_WEIGHT * (running[0] - 100) / over**0.5 ) * (1 - over)**0.5
+
+    limit = 1 + PRICE_MARGIN * expected / 100
+
+    low,high = float(last) / limit , float(last) * limit
+
+    if candle is not None and running is None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
         low,high = min(low,candle[1]) , max(high,candle[0])
 
     return f"{low:.0f} to {high:.0f} (80%)"

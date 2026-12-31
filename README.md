@@ -78,6 +78,7 @@ Five minutes after the news, a new prediction already counts the jump: the price
 
 When the candle already started, what it moved until the button was pressed counts too: the later in the candle, the closer the prediction
 is to what really happens. Then the low limit is what already happened, and about 8 in 10 candles stay below the high one.
+"Price" then counts from the last price, and only from the moment the button was pressed until the end of the candle.
 
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 
