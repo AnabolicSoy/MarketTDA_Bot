@@ -1078,6 +1078,12 @@ def test_running_candle_that_is_not_the_next_one_does_not_count(monkeypatch, sta
     assert nnm.PredictRunningCandle("1h", 101) == without
 
 
+def test_running_candle_of_another_hour_does_not_count(monkeypatch):
+    running_hour(*[(101, 100, 100.5)] * 4)  # the 1h candles are old, the open 15m candle is of the hour after the predicted one
+    monkeypatch.setattr(nnm.dsh, "runningCandle", (8 * 900_000, 120.0, 90.0, 100.0, 450_000))
+    assert nnm.PredictRunningCandle("1h", 105) == pytest.approx([101] * 3)
+
+
 # ---- ReportModel
 
 def report(capsys):
