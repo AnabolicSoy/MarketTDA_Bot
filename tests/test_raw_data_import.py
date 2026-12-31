@@ -935,3 +935,45 @@ def test_candles_without_time_are_replaced_with_their_indicators(binance, proces
     dsh.UpdateRawData(3, ["1h"], True)
     assert open_times("1h") == expected_times("1h", 3)
     assert processed("proc_Ord0_Data_1h_s") == 0 < processed("proc_Ord0_Data_15m_s")
+
+
+# ---- ReadRunningCandle
+
+@pytest.fixture
+def running(monkeypatch):
+    """Binance some seconds after 00:00, with a candle that started then."""
+    monkeypatch.setattr(dsh, "runningCandle", "old")
+
+    def read(seconds, candle=(NOW, "100", "103", "99", "101", "7")):
+        answers = {"/klines": [list(candle)], "/time": {"serverTime": NOW + int(seconds * 1000)}}
+        monkeypatch.setattr(dsh, "GetBinance", lambda path, params, spot: answers[path])
+        dsh.ReadRunningCandle()
+        return dsh.runningCandle
+    return read
+
+
+def test_running_candle_is_kept_with_the_time_that_passed(running):
+    assert running(300) == (NOW, 103, 99, 101, 300_000)
+    assert running(901) == (NOW, 103, 99, 101, 900_000)  # it ended between the two answers
+
+
+def test_running_candle_counts_only_after_a_minute(running):
+    """The automatic update comes some seconds after the candle started."""
+    assert running(59.9) is None
+    assert running(60) is not None
+
+
+@pytest.mark.parametrize("candle", [(), (NOW, "100", "x", "99", "101"), (NOW, "100", None, "99", "101")])
+def test_damaged_running_candle_does_not_stop_anything(running, candle):
+    assert running(300, candle) is None
+
+
+@pytest.mark.parametrize("error", [dsh.req.ConnectionError("no internet"), dsh.Refused("blocked")])
+def test_failed_request_forgets_the_old_running_candle(monkeypatch, error):
+    monkeypatch.setattr(dsh, "runningCandle", "old")
+
+    def fail(*args):
+        raise error
+    monkeypatch.setattr(dsh, "GetBinance", fail)
+    dsh.ReadRunningCandle()
+    assert dsh.runningCandle is None

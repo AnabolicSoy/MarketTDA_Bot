@@ -137,6 +137,7 @@ def RunImport(importFunction,intervals,days = None): # importFunction : dsh.Impo
 
         try:
             importFunction(days or SelectedDays(), intervals, True)
+            dsh.ReadRunningCandle()
         except dsh.Refused as error:
             raise ConnectionError(f"{error}. The stored candles did not change") from error
         except dsh.req.exceptions.SSLError as error: # a ConnectionError too, but the internet works
@@ -383,7 +384,7 @@ RANGE_MODELS = { '1d' : ('1h',None) , '1h' : ('1h','DHL_1h_Q') , '15m' : ('15m',
 RANGE_MARGIN = ( 0.55 , 1.9 )   # 8 in 10 real ranges are between these multiples of the predicted one ( 74% to 88% in each year since 2019 )
 
 
-def RangeText(DHL,running = None,happened = 100): # DHL : None with too few candles , running : low limit , prediction and high limit ( DHL ) of an hour that already started , happened : range ( DHL ) that the candle already has
+def RangeText(DHL,running = None,happened = 100): # DHL : None with too few candles , running : low limit , prediction and high limit ( DHL ) of a candle that already started , happened : range ( DHL ) that the candle already has
 
     if DHL is None:
         return f"needs {max(nnm.rangeWindows)//24} days of candles"
@@ -406,20 +407,20 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
     if DHL is None:
         return "---"
 
-    hour = nnm.RunningHour() if candles == '1h' else None
+    candle = nnm.RunningCandle(candles)
 
     if running is None:
-        last = hour[2] if hour is not None else dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0]   # after a large move , the close before the running hour is far away
+        last = candle[2] if candle is not None else dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0]   # after a large move , the close before the running hour is far away
         highest = lowest = float(last)
         limit = 1 + PRICE_MARGIN * max(0,DHL - 100) / 100
     else: # while its range is below the high limit , no price is further than that from the lowest and the highest ones so far ( 79% to 83% )
-        highest,lowest,_,_ = hour
+        highest,lowest,_,_ = candle
         limit = running[2] / 100
 
     low,high = highest / limit , lowest * limit
 
-    if hour is not None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
-        low,high = min(low,hour[1]) , max(high,hour[0])
+    if candle is not None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
+        low,high = min(low,candle[1]) , max(high,candle[0])
 
     return f"{low:.0f} to {high:.0f} (80%)"
 
@@ -597,7 +598,7 @@ def PredictInterval(interval): # the texts of ShowPrediction
     happened = 100
 
     if interval == '1d' and DHL is not None: # the 24 hours start with the running one. It is above the low limit in 3% of the hours , the ones with the large moves
-        started = nnm.PredictRunningHour(DHL)
+        started = nnm.PredictRunningCandle(candles,DHL)
         happened = started[0] if started is not None else 100
 
     if interval == '1h': # DP_1h has more error than "the price does not change"
@@ -606,7 +607,8 @@ def PredictInterval(interval): # the texts of ShowPrediction
         except ValueError as error: # the range does not need it
             print("1h price change :",error)
 
-        running = nnm.PredictRunningHour(DHL)
+    if interval != '1d':
+        running = nnm.PredictRunningCandle(candles,DHL)
 
     return nnm.NextOpenTime(candles) , RangeText(DHL,running,happened) , PriceText(candles,DHL,running) , priceChange , note
 

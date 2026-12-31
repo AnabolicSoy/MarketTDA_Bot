@@ -74,6 +74,9 @@ In the 40 decisions of the Fed from 2022 to 2026, the price stayed between the t
 The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year;
 in a year without dates the window says that they are missing).
 
+When the candle already started, what it moved until the button was pressed counts too: the later in the candle, the closer the prediction
+is to what really happens. Then the low limit is what already happened, and about 8 in 10 candles stay below the high one.
+
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 
 "---" means that there is no prediction: none was made since the program opened or since the candles changed, it failed,

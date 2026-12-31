@@ -575,6 +575,27 @@ def UpdateRawData(days, time_intervals, spot_true_futures_false): # adds the can
         UpdateRawData(days, time_intervals, spot_true_futures_false)  # UpdateRawData
 
 
+runningCandle = None  # ( open time , highest , lowest and last price , ms from its start ) of the 15m candle that had not ended in the last download. Never stored, a stored candle has to be final
+
+
+def ReadRunningCandle(): # after a download. The predictions also work without it, so it tries only once
+
+    global runningCandle
+
+    runningCandle = None
+
+    try:
+        openTime, _, high, low, close = GetBinance('/klines', {'symbol': 'BTCUSDT', 'interval': '15m', 'limit': 1}, True)[0][:5]
+        passed = GetBinance('/time', None, True)['serverTime'] - openTime
+        candle = ( openTime, float(high), float(low), float(close), min(passed, INTERVAL_MS['15m']) )
+    except ( req.RequestException, LookupError, TypeError, ValueError ) as error:
+        print("Predictions without the running 15m candle :", error)
+        return
+
+    if passed >= 60_000:  # before that it says nothing yet, and the limits of a whole candle are better
+        runningCandle = candle  # ReadRunningCandle
+
+
 @ExplainDatabase()
 def GetRawDataSummary(time_interval, spot_true_futures_false):
 

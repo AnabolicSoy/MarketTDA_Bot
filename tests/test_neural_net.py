@@ -987,7 +987,7 @@ def test_past_ranges_without_enough_candles_are_none(monkeypatch, count):
     assert nnm.PastRanges("DHL_1h_Q").shape == nnm.PastRanges(None).shape == (0, 4)
 
 
-# ---- PredictRunningHour
+# ---- PredictRunningCandle
 
 def running_hour(*candles):
     """One 1h candle at 00:00, so the predicted one starts at 01:00, and the closed 15m candles ( high, low, close ) from there on.
@@ -999,7 +999,7 @@ def running_hour(*candles):
 
 def test_hour_that_is_not_running_yet_has_nothing_to_add():
     running_hour()
-    assert nnm.PredictRunningHour(101) is None
+    assert nnm.PredictRunningCandle("1h", 101) is None
 
 
 @pytest.mark.parametrize("closed, weights, limit_weights", [
@@ -1008,7 +1008,7 @@ def test_hour_that_is_not_running_yet_has_nothing_to_add():
     (3, (0.13, 1.05, -0.76), (0.28, 1.16, -0.86))])
 def test_running_hour_joins_the_prediction_with_what_already_happened(closed, weights, limit_weights):
     running_hour(*[(101, 100, 100.4)] * (closed - 1), (101, 100, 100.8))  # a range of 1 % so far, with the price 0.1984 % below its top
-    low, predicted, high = nnm.PredictRunningHour(102)
+    low, predicted, high = nnm.PredictRunningCandle("1h", 102)
     assert low == pytest.approx(101)
     assert predicted == pytest.approx(100 + np.dot(weights, (2, 1, 0.1984)), abs=1e-4)
     assert high == pytest.approx(100 + np.dot(limit_weights, (2, 1, 0.1984)), abs=1e-4)
@@ -1017,7 +1017,7 @@ def test_running_hour_joins_the_prediction_with_what_already_happened(closed, we
 @pytest.mark.parametrize("closed", [1, 2, 3])
 def test_running_hour_is_never_below_what_already_happened(closed):
     running_hour(*[(102, 100, 101)] * closed)
-    low, predicted, high = nnm.PredictRunningHour(100.2)  # less than the 2 % that already happened
+    low, predicted, high = nnm.PredictRunningCandle("1h", 100.2)  # less than the 2 % that already happened
     assert low == pytest.approx(102)
     assert low <= predicted <= high
 
@@ -1026,7 +1026,7 @@ def test_running_hour_is_never_below_what_already_happened(closed):
 def test_running_hour_grows_more_with_the_price_next_to_the_end_of_its_range(closed):
     def predict(price):
         running_hour(*[(101, 100, price)] * closed)
-        return nnm.PredictRunningHour(101)
+        return nnm.PredictRunningCandle("1h", 101)
 
     _, middle, middle_high = predict(100.5)
     for price in (101, 100):
@@ -1036,12 +1036,46 @@ def test_running_hour_grows_more_with_the_price_next_to_the_end_of_its_range(clo
 
 def test_running_hour_ignores_the_candles_of_other_hours():
     running_hour(*[(101, 100, 100.5)] * 4, (300, 100, 200))  # the hour is over and the 1h candles are old, its range is known
-    assert nnm.PredictRunningHour(105) == pytest.approx([101] * 3)
+    assert nnm.PredictRunningCandle("1h", 105) == pytest.approx([101] * 3)
 
 
 def test_running_hour_keeps_the_extremes_of_its_first_candles():
     running_hour((101, 100, 100.5), *[(100.6, 100.4, 100.5)] * 3)
-    assert nnm.PredictRunningHour(105) == pytest.approx([101] * 3)
+    assert nnm.PredictRunningCandle("1h", 105) == pytest.approx([101] * 3)
+
+
+# ---- RunningCandle with the running 15m candle
+
+def test_next_15m_candle_counts_what_it_already_moved(monkeypatch):
+    running_hour((100, 100, 100))
+    monkeypatch.setattr(nnm.dsh, "runningCandle", (5 * 900_000, 101.0, 100.0, 100.8, 225_000))  # a quarter of its time: the weights of the table
+    low, predicted, high = nnm.PredictRunningCandle("15m", 102)
+    assert low == pytest.approx(101)
+    assert predicted == pytest.approx(100 + np.dot((0.53, 0.90, -0.36), (2, 1, 0.1984)), abs=1e-4)
+    assert high == pytest.approx(100 + np.dot((0.79, 1.16, -0.47), (2, 1, 0.1984)), abs=1e-4)
+
+
+def test_weights_between_two_times_follow_the_square_root(monkeypatch):
+    running_hour((100, 100, 100))
+    monkeypatch.setattr(nnm.dsh, "runningCandle", (5 * 900_000, 101.0, 100.0, 101.0, 56_250))  # 1/16 of the time, its root is half of the one of 1/4
+    assert nnm.PredictRunningCandle("15m", 102)[1:] == pytest.approx([100 + 0.765 * 2 + 0.90, 100 + 1.10 * 2 + 1.18])
+
+
+def test_running_hour_also_counts_its_open_15m_candle(monkeypatch):
+    running_hour((101, 100, 100.5))
+    before = nnm.PredictRunningCandle("1h", 101)
+    monkeypatch.setattr(nnm.dsh, "runningCandle", (5 * 900_000, 102.0, 99.0, 99.5, 450_000))
+    assert nnm.RunningCandle("1h") == (102, 99, 99.5, 0.375)
+    assert nnm.PredictRunningCandle("1h", 101)[0] > before[0]
+
+
+@pytest.mark.parametrize("start", [4, 6])  # stored since then , or a stop of the exchange in between
+def test_running_candle_that_is_not_the_next_one_does_not_count(monkeypatch, start):
+    running_hour((101, 100, 100.5))
+    without = nnm.PredictRunningCandle("1h", 101)
+    monkeypatch.setattr(nnm.dsh, "runningCandle", (start * 900_000, 120.0, 90.0, 100.0, 450_000))
+    assert nnm.PredictRunningCandle("15m", 101) is None
+    assert nnm.PredictRunningCandle("1h", 101) == without
 
 
 # ---- ReportModel

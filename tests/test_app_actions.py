@@ -765,6 +765,26 @@ def test_calm_next_24_hours_are_shown_as_predicted_when_no_hour_is_running(oracl
     assert prediction_texts(oracle, "1d")[1] == " Range : 0.50 % (80% : 0.28 to 0.95) "
 
 
+def test_open_15m_candle_counts_in_the_three_predictions(oracle, monkeypatch):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    set_last_close(oracle, "1h", "50000")
+    fake_predictions(oracle, monkeypatch, 102, 100, 101)
+    store_candles(oracle, "15m", HOUR // 4, last_open + 3 * HOUR // 4, 10)
+    monkeypatch.setattr(oracle.dsh, "runningCandle", (last_open + HOUR, 50500.0, 50000.0, 50500.0, 225_000))  # 1 %, at the top
+    oracle.PredictCandle()
+    assert prediction_texts(oracle, "15m")[1:] == [" Range : 1.43 % (80% : 1.00 to 1.95) ", " Price : 49534 to 50975 (80%) "]
+    assert prediction_texts(oracle)[1] == " Range : 2.43 % (80% : 1.00 to 3.38) "
+    assert prediction_texts(oracle, "1d")[2] == " Price : 48489 to 52594 (80%) "  # from the last price, not from the last close
+
+
+def test_import_reads_the_open_candle_after_the_stored_ones(oracle, monkeypatch):
+    steps = []
+    monkeypatch.setattr(oracle.dsh, "ReadRunningCandle", lambda: steps.append("open candle"))
+    run_import(oracle, monkeypatch, lambda: steps.append("candles"))
+    assert steps == ["candles", "open candle"]
+
+
 def test_few_days_are_explained_also_when_the_hour_is_running(oracle, monkeypatch):
     last_open = 1_767_571_200_000
     store_1h_candles(oracle, last_open)

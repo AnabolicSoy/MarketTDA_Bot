@@ -111,6 +111,11 @@ def oracle(monkeypatch):
     # The window and its labels only exist when the app runs as a script
     monkeypatch.setattr(app, "rootUI", FakeWindow(), raising=False)
     monkeypatch.setattr(app.uih.ctk, "CTkButton", FakeButton)
+    monkeypatch.setattr(dsh, "runningCandle", None)
+
+    def no_internet(*args, **kwargs):
+        raise dsh.req.ConnectionError("tests do not use the internet")
+    monkeypatch.setattr(dsh.req.Session, "request", no_internet)
     for name in ("lb_lastUpdate", "lb_rawCount", "lb_processedCount"):
         monkeypatch.setattr(app, name, [FakeLabel() for _ in range(3)], raising=False)
     predictions = {"1h": [FakeLabel() for _ in range(5)], "15m": [FakeLabel() for _ in range(3)],

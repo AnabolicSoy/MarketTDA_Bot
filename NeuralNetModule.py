@@ -741,7 +741,7 @@ def PredictNextDay():
 
     rows = table[-1:]
 
-    hour = RunningHour()
+    hour = RunningCandle('1h')
 
     if hour is not None:
         ranges = np.append( table[-max(rangeWindows):,0] , hour[0] / hour[1] * 100 )     ## the first mean is the one of a single hour
@@ -788,51 +788,66 @@ def PastRanges(name):
     return np.column_stack( [ openTimes[last+1] , predicted , highest / lowest * 100 , moved * 100 ] )
 
 
-# the next 1h candle is usually already running , its closed 15m candles say part of its range
-# number of closed candles : weights of the range predicted without them , of the range that already happened
+# the next candle is usually already running , what it moved until now says part of its range
+# weights when 0 , 1/4 , 1/2 , 3/4 and all of its time is over : of the range predicted before it started , of the range that already happened
 # and of the distance from the price to the nearest end of that range ( all in % )
-# first the weights for the range of the whole hour , then for the limit that 8 in 10 hours do not pass ( 75% to 83% in each year since 2019 )
-# least absolute error on 54004 hours until 2025 , in 2026 the error is 16.1% , 35.5% and 69.5% lower than without the closed candles
+# first the weights for the range of the whole candle , then for the limit that 8 in 10 candles do not pass
+# least absolute error on 54004 hours until 2025 , and the same ones are right for 15m. Between them by the square root of the time , a range grows like it
+# at each minute , 2020 to 2026 : 77% to 95% below the limit in each year ( the most when little time is left ) , and
+# against closed 15m candles only the error is 42% lower in 15m and 23% in 1h , on average
 
-runningHourWeights = {
-    1 : [ ( 0.53 , 0.90 , -0.36 ) , ( 0.79 , 1.16 , -0.47 ) ] ,
-    2 : [ ( 0.33 , 0.97 , -0.53 ) , ( 0.51 , 1.16 , -0.59 ) ] ,
-    3 : [ ( 0.13 , 1.05 , -0.76 ) , ( 0.28 , 1.16 , -0.86 ) ] ,
-    4 : [ ( 0 , 1 , 0 ) , ( 0 , 1 , 0 ) ] ,     ## the hour is over , the 1h candles are old
-}
+runningWeights = [
+    [ ( 1    , 0.90 ,  0    ) , ( 1.41 , 1.20 ,  0    ) ] ,
+    [ ( 0.53 , 0.90 , -0.36 ) , ( 0.79 , 1.16 , -0.47 ) ] ,
+    [ ( 0.33 , 0.97 , -0.53 ) , ( 0.51 , 1.16 , -0.59 ) ] ,
+    [ ( 0.13 , 1.05 , -0.76 ) , ( 0.28 , 1.16 , -0.86 ) ] ,
+    [ ( 0    , 1    ,  0    ) , ( 0    , 1    ,  0    ) ] ,
+]
 
 
-# highest , lowest and last price of that hour in its closed 15m candles , and how many they are , None if none of them closed
+# highest , lowest and last price of the next 15m or 1h candle until now , and the part of its time that is over. None if nothing of it is known
+# from its closed 15m candles and from the running one of the last download , if it is the one after the stored candles
 
-def RunningHour():
+def RunningCandle(interval):
 
-    hourOpen = NextOpenTime('1h')
+    start,length = NextOpenTime(interval) , dsh.INTERVAL_MS[interval]
 
-    closed = [ [ float(x) for x in prices ] for prices in dsh.GetDataArray_SQL(
-               f"rawData_15m_s WHERE openTime >= {hourOpen} AND openTime < {hourOpen + dsh.INTERVAL_MS['1h']} ORDER BY openTime" , 'high,low,close' ) ]     ## not the whole table , with years of candles it stops the window
+    parts = [ [ float(x) for x in part ] for part in dsh.GetDataArray_SQL(
+              f"rawData_15m_s WHERE openTime >= {start} AND openTime < {start + length} ORDER BY openTime" , 'openTime,high,low,close' ) ]     ## not the whole table , with years of candles it stops the window
 
-    if len(closed) == 0:
+    end = parts[-1][0] + dsh.INTERVAL_MS['15m'] if len(parts) > 0 else start
+
+    running = dsh.runningCandle
+
+    if running is not None and start <= running[0] < start + length and running[0] == NextOpenTime('15m'):
+        parts.append(running[:4])
+        end = running[0] + running[4]
+
+    if len(parts) == 0:
         return None
 
-    return max( x[0] for x in closed ) , min( x[1] for x in closed ) , closed[-1][2] , len(closed)
+    return max( x[1] for x in parts ) , min( x[2] for x in parts ) , parts[-1][3] , ( end - start ) / length
 
 
-# DHL : range predicted for the next 1h candle without its closed 15m candles
-# returns the range that already happened , the prediction with it and that limit ( DHL ) , None if none of them closed
+# DHL : range predicted for that candle before it started
+# returns the range that already happened , the prediction with it and that limit ( DHL ) , None if nothing of it is known
 
-def PredictRunningHour(DHL):
+def PredictRunningCandle(interval,DHL):
 
-    hour = RunningHour()
+    candle = RunningCandle(interval)
 
-    if hour is None:
+    if candle is None:
         return None
 
-    high,low,close,count = hour
+    high,low,close,over = candle
+
+    knots = np.sqrt( np.linspace( 0 , 1 , len(runningWeights) ) )
+    weights = [ [ np.interp( np.sqrt(over) , knots , x ) for x in kind ] for kind in np.transpose( runningWeights , (1,2,0) ) ]
 
     happened = ( high / low - 1 ) * 100
     distance = ( min( high / close , close / low ) - 1 ) * 100
 
-    predicted,limit = [ max( happened , a * ( DHL - 100 ) + b * happened + c * distance ) for a,b,c in runningHourWeights[count] ]
+    predicted,limit = [ max( happened , a * ( DHL - 100 ) + b * happened + c * distance ) for a,b,c in weights ]
 
     return [ 100 + x for x in (happened,predicted,limit) ]
 
