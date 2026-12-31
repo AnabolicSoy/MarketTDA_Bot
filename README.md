@@ -73,6 +73,8 @@ or with a decision of the Fed (14:00), the range is usually 1.5 to 3 times the p
 In the 40 decisions of the Fed from 2022 to 2026, the price stayed between the two limits in only 8 of the 1h candles and 2 of the 15m ones.
 The window says so from 24 hours before, for the dates published for 2027 (`NEWS` in `The_Market_Oracle.py`, to be extended every year;
 in a year without dates the window says that they are missing).
+Five minutes after the news, a new prediction already counts the jump: the price then stays between the limits of the 15m candle in about 3 of 4 cases
+(82 news from 2022 to 2026). The limits of the hour go on failing often until its end.
 
 When the candle already started, what it moved until the button was pressed counts too: the later in the candle, the closer the prediction
 is to what really happens. Then the low limit is what already happened, and about 8 in 10 candles stay below the high one.
