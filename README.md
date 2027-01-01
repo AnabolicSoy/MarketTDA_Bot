@@ -78,8 +78,8 @@ Five minutes after the news, a new prediction already counts the jump: the price
 
 When the candle already started, what it moved until the last download counts too: the later in the candle, the closer the prediction
 is to what really happens. Then the low limit is what already happened, and about 8 in 10 candles stay below the high one.
-"Price" then counts from the last price, and only from that download until the end of the candle. "Predict Next Candle" downloads nothing:
-some minutes later, press "Update and Predict" instead.
+"Price" then counts from the last price, and only from that download until the end of the candle: "from 17:43" is its time in UTC.
+"Predict Next Candle" downloads nothing: some minutes later, press "Update and Predict" instead.
 
 "(closed)" means that the time of the prediction is over: press "Update and Predict" for a new one.
 

@@ -572,7 +572,7 @@ def test_the_program_starts_and_works_with_its_real_window(program, oracle):  # 
     program["lb_prediction"]["1h"][4].configure(text="simpler model used, see the terminal")
     program["lb_news"].configure(text=program["NewsText"](next(iter(program["newsNames"])) - 60))
     for interval in ("1h", "15m", "1d"):  # the longest texts
-        program["ShowPrediction"](interval, 1_767_571_200_000, program["RangeText"](112.34), "123456 to 134567 (80%)", "+12.34 % (not reliable)")
+        program["ShowPrediction"](interval, 1_767_571_200_000, program["RangeText"](112.34), "123456 to 134567 (80%) from 17:43", "+12.34 % (not reliable)")
     root.update_idletasks()  # the labels get the size of the new texts
     assert box(program["lb_news"])[0] + box(program["lb_news"])[2] < 1400  # all of it can be read, also where the letters are a little wider
     for interval, note in (("1h", 1), ("15m", 0), ("1d", 0)):  # the lines of a frame fit in it and do not cover each other
@@ -721,7 +721,7 @@ def test_prices_of_a_running_hour_follow_from_the_last_one(oracle, monkeypatch):
     oracle.dsh.DeleteLibrary_SQL("rawData_15m_s")
     oracle.dsh.AddData2DArray_SQL("rawData_15m_s", quarters)
     oracle.PredictCandle()
-    assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 50023 to 50982 (80%) "]  # 50500 / 1.00954 , 50500 * 1.00954
+    assert prediction_texts(oracle)[1:3] == [" Range : 1.30 % (80% : 1.00 to 1.67) ", " Price : 50023 to 50982 (80%) from 01:30 "]  # 50500 / 1.00954 , 50500 * 1.00954
 
 
 def test_prices_of_an_hour_that_is_over_are_the_ones_it_had(oracle, monkeypatch):
@@ -737,7 +737,7 @@ def test_prices_of_an_hour_that_is_over_are_the_ones_it_had(oracle, monkeypatch)
 
 @pytest.mark.parametrize("quarters, expected", [
     (0, "50500 to 50500 (80%)"),
-    (2, "50319 to 50682 (80%)"),  # only what it already moved: 1.2 * 0.3 * 1 %
+    (2, "50319 to 50682 (80%) from 01:30"),  # only what it already moved: 1.2 * 0.3 * 1 %
 ])
 def test_predicted_range_below_zero_counts_as_none_in_the_prices(oracle, monkeypatch, quarters, expected):
     last_open = 1_767_571_200_000
@@ -800,9 +800,23 @@ def test_open_15m_candle_counts_in_the_three_predictions(oracle, monkeypatch):
     store_candles(oracle, "15m", HOUR // 4, last_open + 3 * HOUR // 4, 10)
     monkeypatch.setattr(oracle.dsh, "runningCandle", (last_open + HOUR, 50500.0, 50000.0, 50500.0, 225_000))  # 1 %, at the top
     oracle.PredictCandle()
-    assert prediction_texts(oracle, "15m")[1:] == [" Range : 1.43 % (80% : 1.00 to 1.95) ", " Price : 49827 to 51182 (80%) "]
+    assert prediction_texts(oracle, "15m")[1:] == [" Range : 1.43 % (80% : 1.00 to 1.95) ", " Price : 49827 to 51182 (80%) from 01:03 "]  # UTC , 3 minutes and 45 seconds after the start
     assert prediction_texts(oracle)[1] == " Range : 2.43 % (80% : 1.00 to 3.38) "
+    assert prediction_texts(oracle)[2].endswith(" (80%) from 01:03 ")
     assert prediction_texts(oracle, "1d")[2] == " Price : 48489 to 52594 (80%) "  # from the last price, not from the last close
+
+
+@pytest.mark.parametrize("minute", range(1, 15))
+def test_prices_say_the_minute_from_which_they_count(oracle, monkeypatch, minute):
+    last_open = 1_767_571_200_000
+    store_1h_candles(oracle, last_open)
+    fake_predictions(oracle, monkeypatch, 101, 100)
+    store_candles(oracle, "15m", HOUR // 4, last_open + 5 * HOUR // 4, 10)  # until 01:30
+    monkeypatch.setattr(oracle.dsh, "runningCandle", (last_open + 3 * HOUR // 2, 50500.0, 50000.0, 50500.0, minute * 60_000))
+    oracle.PredictCandle()
+    for interval in ("1h", "15m"):
+        assert prediction_texts(oracle, interval)[2].endswith(f" (80%) from 01:{30 + minute} ")
+    assert prediction_texts(oracle, "1d")[2].endswith(" (80%) ")
 
 
 def test_import_reads_the_open_candle_after_the_stored_ones(oracle, monkeypatch):

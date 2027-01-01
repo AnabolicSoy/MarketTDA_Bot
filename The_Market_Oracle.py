@@ -409,6 +409,7 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
         return "---"
 
     candle = nnm.RunningCandle(candles)
+    since = ""
 
     if running is None:
         last = candle[2] if candle is not None else dsh.GetDataArray_SQL(f"rawData_{candles}_s ORDER BY openTime DESC LIMIT 1","close")[0][0]   # after a large move , the close before the running hour is far away
@@ -421,6 +422,8 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
 
         expected = ( (1 - MOVED_WEIGHT) * max(0,DHL - 100) + MOVED_WEIGHT * (running[0] - 100) / over**0.5 ) * (1 - over)**0.5
 
+        since = " from " + nnm.FormatTime(nnm.NextOpenTime(candles) + over * dsh.INTERVAL_MS[candles])[11:16]   # of the last download , minutes later the price can already be out of them. " UTC" does not fit in the window
+
     limit = 1 + PRICE_MARGIN * expected / 100
 
     low,high = float(last) / limit , float(last) * limit
@@ -428,7 +431,7 @@ def PriceText(candles,DHL,running = None): # between which prices it stays until
     if candle is not None and running is None: # the 24 hours start with the running one. It already left their limits in 0.2% of the hours , the ones with the large moves
         low,high = min(low,candle[1]) , max(high,candle[0])
 
-    return f"{low:.0f} to {high:.0f} (80%)"
+    return f"{low:.0f} to {high:.0f} (80%){since}"
 
 
 shownCandles = {}   # open time of the candle of each prediction in the window
