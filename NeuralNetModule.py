@@ -794,7 +794,7 @@ def PastRanges(name):
 # first the weights for the range of the whole candle , then for the limit that 8 in 10 candles do not pass
 # least absolute error on 54004 hours until 2025 , and the same ones are right for 15m. Between them by the square root of the time , a range grows like it
 # at each minute , 2020 to 2026 : 77% to 95% below the limit in each year ( the most when little time is left ) , and
-# against closed 15m candles only the error is 42% lower in 15m and 23% in 1h , on average
+# against closed 15m candles only the error is 42% lower in 15m and 17.5% in 1h , over all the minutes
 
 runningWeights = [
     [ ( 1    , 0.90 ,  0    ) , ( 1.41 , 1.20 ,  0    ) ] ,

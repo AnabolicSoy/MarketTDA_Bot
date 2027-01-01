@@ -60,9 +60,9 @@ The formula was refitted as time advanced, always on earlier candles only. A sec
 
 They help more when the hour is already running, as it usually is when the program makes the prediction. With one, two or three of its 15m candles closed, the error in 2026 falls by 16%, 35% and 69%. The program joins them with the prediction of the network.
 
-Since 31 December the program also counts the 15m candle that is still open, in the predictions of the next 15 minutes and of the next hour. On average over the minutes of the candle, this lowers the error by another 42% on 15m and 23% on 1h, against using closed candles only (1m candles from 2020 to November 2026).
+Since 31 December the program also counts the 15m candle that is still open, in the predictions of the next 15 minutes and of the next hour. Over all the minutes in which the button can be pressed, the error falls by 42% on 15m and by another 17.5% on 1h, against using closed candles only (1m candles from 2020 to November 2026).
 
-Since 30 December the window also turns the range into two prices. Until the end of the candle, or of the 24 hours, the price stays between them in about 8 of 10 cases. It leaves them up about as often as down, so they say how far the price goes, not in which direction.
+Since 30 December the window also turns the range into two prices. Until the end of the candle, or of the 24 hours, the price stays between them in about 8 of 10 cases. It leaves them up about as often as down, so they say how far the price goes, not in which direction. In the candle with the US inflation or jobs figures, or with a decision of the Fed, the price usually leaves them when they were predicted before the news.
 
 On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
 
