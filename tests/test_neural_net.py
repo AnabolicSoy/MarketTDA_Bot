@@ -970,6 +970,15 @@ def test_past_ranges_know_the_previous_candles_when_the_model_does(monkeypatch):
     assert past[-1, :2].tolist() == pytest.approx([nnm.NextOpenTime("1h"), nnm.PredictNextCandle("m")["DHL"]])
 
 
+def test_past_ranges_are_never_below_zero(monkeypatch):
+    """The high is never below the low, a network does not know it."""
+    random_hours()
+    metaData = {"modelTimeInerval": "1h", "dataType_Array": ["V"], "regressionMod": 0, "outputIndex_Array": ["DHL"]}
+    monkeypatch.setattr(nnm, "ReadMetaData", lambda name: metaData)
+    monkeypatch.setattr(nnm, "PredictSamples", lambda name, X: 99.5 + np.arange(len(X)).reshape(-1, 1) % 2)
+    assert nnm.PastRanges("m")[:4, 1].tolist() == [100, 100.5, 100, 100.5]
+
+
 @pytest.mark.parametrize("name, lost", [("DHL_1h_V", 1), (None, 24)])
 def test_past_ranges_leave_out_what_a_stop_of_the_exchange_cut(monkeypatch, name, lost):
     """The candle after it is not the next one, and 24 candles are then more than 24 hours."""
