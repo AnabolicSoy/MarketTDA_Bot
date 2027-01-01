@@ -1,6 +1,6 @@
 # What the ideas in the two designs gave
 
-Results of testing the ideas in `YOLO.drawio` and `StateTransitionHypothesis.drawio` on BTCUSDT candles, on 23 December 2026.
+Results of testing the ideas in `YOLO.drawio` and `StateTransitionHypothesis.drawio` on BTCUSDT candles, on 23 December 2026. Later additions say their date.
 
 - **Direction of the next candle:** no idea predicts it well enough to cover the trading fees.
 - **Range of the next candle** (`DHL`, its high against its low): many ideas follow it, but nearly all of them only repeat what the ranges of the last candles already say.
@@ -60,6 +60,10 @@ The formula was refitted as time advanced, always on earlier candles only. A sec
 
 They help more when the hour is already running, as it usually is when the program makes the prediction. With one, two or three of its 15m candles closed, the error in 2026 falls by 16%, 35% and 69%. The program joins them with the prediction of the network.
 
+Since 31 December the program also counts the 15m candle that is still open, in the predictions of the next 15 minutes and of the next hour. On average over the minutes of the candle, this lowers the error by another 42% on 15m and 23% on 1h, against using closed candles only (1m candles from 2020 to November 2026).
+
+Since 30 December the window also turns the range into two prices. Until the end of the candle, or of the 24 hours, the price stays between them in about 8 of 10 cases. It leaves them up about as often as down, so they say how far the price goes, not in which direction.
+
 On 1d there is a better way, which the program already uses: predicting the next 24 hours from the 1h candles. It lowers the error by 2.2% (0.8% to 3.5%) on the same days, and the 15m ranges then add only 0.5%.
 
 ## Trading
@@ -71,6 +75,8 @@ The range forecast does not help to earn money either, nor to lower the risk. Th
 - **Investing less when the forecast is high:** the return falls more than the risk.
 - **Buying below the open:** no better than chance.
 - **Buying after a rise of half the predicted range:** it worked from 2020 to 2023, but not from 2024 to 2026.
+
+Orders at the two prices of the window were tested on 30 December, on BTC candles from 2019 to 2026. Waiting there for the price to turn back loses after fees on 15m and 1h, in every period. Following the price when it leaves them also loses on 15m and 1h. On the next 24 hours only buying above the high price gained in both periods, 0.5% and 0.3%, and that is too close to chance (t of 2.1 and 1.8, when the rule asked for 3).
 
 ## Where the code is
 
